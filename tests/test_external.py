@@ -11,7 +11,8 @@ import pytest
 from pyproject_external import DepURL, External
 
 
-def test_external():
+def test_external(tmp_path, monkeypatch):
+    monkeypatch.setenv("CONDA_PREFIX", str(tmp_path))
     toml = dedent(
         """
         [external]
@@ -32,6 +33,7 @@ def test_external():
         categories=("build_requires",),
         package_manager="conda",
     )
+    # We set CONDA_PREFIX=tmp_path, which is empty, so the injected python spec isn't pinned
     assert ["c-compiler", "python"] == install_commands[0].arguments
 
 
@@ -291,7 +293,9 @@ def test_python_pinned_to_conda_env(tmp_path, monkeypatch, deps):
 
 def test_python_not_pinned_without_python_in_conda_env(tmp_path, monkeypatch):
     monkeypatch.setenv("CONDA_PREFIX", str(_fake_conda_env(tmp_path)))
-    ext = External.from_pyproject_data({"external": {"build-requires": ["dep:virtual/compiler/c"]}})
+    ext = External.from_pyproject_data(
+        {"external": {"build-requires": ["dep:virtual/compiler/c"]}}
+    )
     commands = ext.install_commands("conda-forge", package_manager="micromamba")
     assert ["c-compiler", "python"] == commands[0].arguments
 
@@ -308,7 +312,9 @@ def test_python_explicit_version_not_pinned(tmp_path, monkeypatch):
 def test_python_not_pinned_outside_conda(tmp_path, monkeypatch):
     # Distro packages track the system Python; no pin there (and apt can't do ranges)
     monkeypatch.setenv("CONDA_PREFIX", str(_fake_conda_env(tmp_path, python="3.14.10")))
-    ext = External.from_pyproject_data({"external": {"build-requires": ["dep:virtual/compiler/c"]}})
+    ext = External.from_pyproject_data(
+        {"external": {"build-requires": ["dep:virtual/compiler/c"]}}
+    )
     commands = ext.install_commands("ubuntu", package_manager="apt")
     assert "python3-dev" in commands[0].arguments
 
