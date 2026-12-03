@@ -116,7 +116,7 @@ def build(
             with_version=False,
         )
     build_cmd = [
-        find_executable(python),
+        python,
         "-m",
         "build",
         "--wheel",
@@ -138,6 +138,8 @@ def build(
             if ecosystem == "conda-forge"
             else nullcontext(os.environ) as env
         ):
+            # Look it up in the activated environment, which is where it will run
+            build_cmd[0] = find_executable(build_cmd[0], path=env.get("PATH"))
             if package.is_file():
                 with TemporaryDirectory() as tmp:
                     with tarfile.open(package) as tar:

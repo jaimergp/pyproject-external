@@ -126,7 +126,8 @@ def install(
             if ecosystem == "conda-forge"
             else nullcontext(os.environ) as env
         ):
-            install_cmd[0] = find_executable(install_cmd[0])
+            # Look it up in the activated environment, which is where it will run
+            install_cmd[0] = find_executable(install_cmd[0], path=env.get("PATH"))
             subprocess.run([*install_cmd, *unknown_args.args, package], check=True, env=env)
     except subprocess.CalledProcessError as exc:
         sys.exit(exc.returncode)  # avoid unnecessary typer pretty traceback

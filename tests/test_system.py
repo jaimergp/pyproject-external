@@ -79,6 +79,16 @@ def test_activated_conda_env(tool):
         assert sorted(env) != sorted(os.environ)
 
 
+def test_find_executable_in_given_path(tmp_path):
+    # e.g. the PATH of an activated environment, not the one running this process
+    name = "pyproject-external-fake-tool"
+    exe = tmp_path / (f"{name}.exe" if sys.platform == "win32" else name)
+    exe.write_text("")
+    exe.chmod(0o755)
+    assert find_executable(name) == name  # not in os.environ["PATH"]
+    assert os.path.samefile(find_executable(name, path=str(tmp_path)), exe)
+
+
 def test_activation_error_executable_not_found():
     with pytest.raises(RuntimeError, match="Executable not found"):
         with _catch_activation_errors():
