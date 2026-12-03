@@ -494,13 +494,9 @@ class External:
             if specs := (overrides.get(specs_type, {}).get(dep_str) or overrides.get(dep_str)):
                 if isinstance(specs, str):
                     specs = [specs]
-                if with_version:
-                    return [
-                        MappedSpec(name=spec, version=version, source=dep_str) for spec in specs
-                    ]
-                return [
-                    MappedSpec(name=spec.name, version="", source=spec.source) for spec in specs
-                ]
+                if not with_version:
+                    version = ""
+                return [MappedSpec(name=spec, version=version, source=dep_str) for spec in specs]
         return None
 
     def _process_one_dep_url(
