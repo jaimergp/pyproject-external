@@ -45,6 +45,27 @@ def find_ecosystem_for_package_manager(package_manager: str) -> str:
     raise ValueError(f"No ecosystem found for package manager '{package_manager}'")
 
 
+def conda_env_python_version(prefix: str | os.PathLike | None = None) -> tuple[int, int] | None:
+    """
+    Return the (major, minor) version of the `python` package installed in the conda
+    environment at `prefix` (by default, the active one), or None if it has no `python`.
+    """
+    if not prefix:
+        # TODO: Maybe users are installing to a 'new' environment so sys.prefix doesn't apply here
+        prefix = os.environ.get("CONDA_PREFIX", sys.prefix)
+    for record_path in Path(prefix, "conda-meta").glob("python-*.json"):
+        try:
+            record = json.loads(record_path.read_text())
+        except (OSError, ValueError):
+            continue
+        if record.get("name") != "python":
+            # python-freethreading, python-dateutil, ...
+            continue
+        major, minor, *_ = record["version"].split(".")
+        return int(major), int(minor)
+    return None
+
+
 def detect_ecosystem_and_package_manager() -> tuple[str, str]:
     if os.environ.get("CONDA_PREFIX"):
         # An active conda environment is present; probably want to use that

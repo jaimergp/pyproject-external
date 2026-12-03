@@ -45,6 +45,7 @@ if TYPE_CHECKING:
 
 from ._exceptions import ExternalTableNotFoundError
 from ._registry import Command, MappedSpec, Mapping, Registry
+from ._system import conda_env_python_version
 from ._url import DepURL
 
 log = logging.getLogger(__name__)
@@ -499,6 +500,21 @@ class External:
                 return [MappedSpec(name=spec, version=version, source=dep_str) for spec in specs]
         return None
 
+    @staticmethod
+    def _pin_to_conda_env_python(dep_str: str) -> str:
+        """
+        An unversioned `python` request lets conda and micromamba move the environment to a new
+        Python minor version (they skip their own automatic Python pin when `python` is one of
+        the requested specs). That breaks every compiled package already in the environment
+        and forces a relink of all the `noarch: python` packages. Constrain it to the minor
+        version already installed, if any.
+        """
+        if version := conda_env_python_version():
+            major, minor = version
+            log.info("Pinning Python to %s.%s, as in the target conda environment.", major, minor)
+            return f"{dep_str}@>={major}.{minor},<{major}.{minor + 1}"
+        return dep_str
+
     def _process_one_dep_url(
         self,
         mapping: Mapping,
@@ -512,6 +528,9 @@ class External:
         # Let overrides take precedence
         if overridden := self._override_one_dep_url(dep_str, specs_type, with_version):
             return overridden
+
+        if ecosystem == "conda-forge" and dep_str == "dep:generic/python":
+            dep_str = self._pin_to_conda_env_python(dep_str)
 
         for specs in mapping.iter_specs_by_id(
             dep_str,
