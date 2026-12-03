@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 from textwrap import dedent
 
 try:
@@ -268,7 +269,7 @@ def test_external_query_commands():
     assert commands[1].arguments == ["make"]
 
 
-def _fake_conda_env(path, **packages):
+def _fake_conda_env(path: Path, **packages) -> Path:
     (path / "conda-meta").mkdir()
     (path / "conda-meta" / "history").touch()
     for name, version in packages.items():
