@@ -467,8 +467,8 @@ class External:
 
     def _override_one_dep_url(
         self,
-        category: str,
         dep_str: str,
+        specs_type: str,
         with_version: bool,
     ) -> list[MappedSpec] | None:
         """
@@ -477,7 +477,7 @@ class External:
 
             {
                 "pkg:...": "package-name" | ["package-name1", "package-name2"],
-                # Or if you need to be more specific per category...
+                # Or if you need to be more specific per type...
                 "build" | "host" | "run": {
                     "pkg:...": "package-name" | ["package-name1", "package-name2"]
                 }
@@ -485,7 +485,7 @@ class External:
         """
         if overrides_str := os.environ.get("_PYPROJECT_EXTERNAL_MAPPING_OVERRIDES"):
             overrides = json.loads(overrides_str)
-            if specs := (overrides.get(category, {}).get(dep_str) or overrides.get(dep_str)):
+            if specs := (overrides.get(specs_type, {}).get(dep_str) or overrides.get(dep_str)):
                 if isinstance(specs, str):
                     specs = [specs]
                 specs = [MappedSpec(name=spec, source=dep_str) for spec in specs]
@@ -507,7 +507,7 @@ class External:
         required: bool,
     ) -> list[MappedSpec]:
         # Let overrides take precedence
-        if overridden := self._override_one_dep_url(category, dep_str, with_version):
+        if overridden := self._override_one_dep_url(dep_str, specs_type, with_version):
             return overridden
 
         for specs in mapping.iter_specs_by_id(
