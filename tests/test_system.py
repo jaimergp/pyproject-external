@@ -5,7 +5,14 @@ import sys
 import distro
 import pytest
 
-from pyproject_external import activated_conda_env, detect_ecosystem_and_package_manager
+from pyproject_external import _system, activated_conda_env, detect_ecosystem_and_package_manager
+
+
+def _hide_conda_tools(monkeypatch) -> None:
+    # Detection falls back to any conda-like tool on PATH (pixi in CI) before the
+    # native package managers, so hide them to test the native ones
+    monkeypatch.delenv("CONDA_PREFIX", raising=False)
+    monkeypatch.setattr(_system, "find_executable", lambda name: name)
 
 
 @pytest.mark.skipif(
@@ -19,14 +26,36 @@ def test_ubuntu(monkeypatch):
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Only for macOS")
 def test_macos(monkeypatch):
-    monkeypatch.delenv("CONDA_PREFIX")
+    _hide_conda_tools(monkeypatch)
     assert detect_ecosystem_and_package_manager() == ("homebrew", "brew")
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Only for Windows")
-def test_windows(monkeypatch):
-    monkeypatch.delenv("CONDA_PREFIX")
-    assert detect_ecosystem_and_package_manager() == ("vcpkg", "vcpkg")
+@pytest.mark.parametrize("available", (["vcpkg"], ["scoop", "vcpkg"], ["winget", "vcpkg"]))
+def test_windows(monkeypatch, available):
+    _hide_conda_tools(monkeypatch)
+    # Which of these exist depends on the runner image, so fake them
+    monkeypatch.setattr(
+        _system.shutil, "which", lambda name: f"C:\\{name}.exe" if name in available else None
+    )
+    assert detect_ecosystem_and_package_manager() == (available[0], available[0])
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Only for Windows")
+def test_windows_none_found(monkeypatch):
+    _hide_conda_tools(monkeypatch)
+    monkeypatch.setattr(_system.shutil, "which", lambda name: None)
+    with pytest.raises(ValueError, match="Could not find any package managers"):
+        detect_ecosystem_and_package_manager()
+
+
+@pytest.mark.skipif(not shutil.which("pixi"), reason="Needs Pixi")
+@pytest.mark.skipif(sys.platform == "linux", reason="Linux detects the distro's package manager")
+def test_conda_fallback(monkeypatch):
+    monkeypatch.delenv("CONDA_PREFIX", raising=False)
+    ecosystem, package_manager = detect_ecosystem_and_package_manager()
+    assert ecosystem == "conda-forge"
+    assert package_manager in ("conda", "pixi", "mamba", "micromamba")
 
 
 @pytest.mark.skipif(not shutil.which("pixi"), reason="Needs Pixi")
