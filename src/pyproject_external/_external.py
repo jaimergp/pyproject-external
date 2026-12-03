@@ -465,6 +465,37 @@ class External:
         # no version:
         return list(dict.fromkeys([spec.name for spec in mapped_specs]))
 
+    def _override_one_dep_url(
+        self,
+        category: str,
+        dep_str: str,
+        with_version: bool,
+    ) -> list[MappedSpec] | None:
+        """
+        Users can pass an environment variable '_PYPROJECT_EXTERNAL_MAPPING_OVERRIDES'
+        whose value is a JSON dictionary with one of the following schemas:
+
+            {
+                "pkg:...": "package-name" | ["package-name1", "package-name2"],
+                # Or if you need to be more specific per category...
+                "build" | "host" | "run": {
+                    "pkg:...": "package-name" | ["package-name1", "package-name2"]
+                }
+            }
+        """
+        if overrides_str := os.environ.get("_PYPROJECT_EXTERNAL_MAPPING_OVERRIDES"):
+            overrides = json.loads(overrides_str)
+            if specs := (overrides.get(category, {}).get(dep_str) or overrides.get(dep_str)):
+                if isinstance(specs, str):
+                    specs = [specs]
+                specs = [MappedSpec(name=spec, source=dep_str) for spec in specs]
+                if with_version:
+                    return specs
+                return [
+                    MappedSpec(name=spec.name, version="", source=spec.source) for spec in specs
+                ]
+        return None
+
     def _process_one_dep_url(
         self,
         mapping: Mapping,
@@ -476,15 +507,8 @@ class External:
         required: bool,
     ) -> list[MappedSpec]:
         # Let overrides take precedence
-        # TODO: Experimental, undocumented approach. Missing per-'specs_type' overrides
-        if overrides_str := os.environ.get("_PYPROJECT_EXTERNAL_MAPPING_OVERRIDES"):
-            for purl, overrides in json.loads(overrides_str).items():
-                if purl == dep_str:
-                    if isinstance(overrides, str) and overrides:
-                        overrides = [overrides]
-                    if not overrides:
-                        overrides = []
-                    return [MappedSpec(name=override, source=dep_str) for override in overrides]
+        if overridden := self._override_one_dep_url(category, dep_str, with_version):
+            return overridden
 
         for specs in mapping.iter_specs_by_id(
             dep_str,
