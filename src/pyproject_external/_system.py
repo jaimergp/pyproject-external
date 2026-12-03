@@ -218,7 +218,12 @@ def activated_conda_env(
 def _catch_activation_errors(activate: bool = True) -> Iterable[None]:
     try:
         yield
-    except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+    except FileNotFoundError as exc:
+        raise RuntimeError(
+            f"Could not {'activate' if activate else 'deactivate'} conda environment!\n"
+            f"Executable not found: {exc.filename}"
+        ) from exc
+    except subprocess.CalledProcessError as exc:
         raise RuntimeError(
             f"Could not {'activate' if activate else 'deactivate'} conda environment!\n"
             f"Return code: {exc.returncode}\n"

@@ -1,11 +1,14 @@
 import os
 import shutil
+import subprocess
 import sys
 
 import distro
 import pytest
 
 from pyproject_external import _system, activated_conda_env, detect_ecosystem_and_package_manager
+from pyproject_external._system import _catch_activation_errors
+from pyproject_external._utils import find_executable
 
 
 def _hide_conda_tools(monkeypatch) -> None:
@@ -74,3 +77,9 @@ def test_activated_conda_env(tool):
     with activated_conda_env(tool, sys.prefix) as env:
         assert any(p.startswith(sys.prefix) for p in env["PATH"].split(os.pathsep))
         assert sorted(env) != sorted(os.environ)
+
+
+def test_activation_error_executable_not_found():
+    with pytest.raises(RuntimeError, match="Executable not found"):
+        with _catch_activation_errors():
+            subprocess.run(["pyproject-external-does-not-exist"])
