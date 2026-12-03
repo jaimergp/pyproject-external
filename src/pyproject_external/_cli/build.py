@@ -30,6 +30,7 @@ from .. import (
 )
 from .._constants import PythonInstallers, UnsupportedConstraintsBehaviour
 from .._exceptions import UnsupportedSpecError
+from .._utils import find_executable
 from ._utils import NotOnCIError, _handle_ecosystem_and_package_manager, _pyproject_text
 
 log = logging.getLogger(__name__)
@@ -128,13 +129,17 @@ def build(
     try:
         # 1. Install external dependencies
         for external_cmd in install_external_cmds:
-            subprocess.run(external_cmd.render(), check=True)
+            rendered_cmd = external_cmd.render()
+            rendered_cmd[0] = find_executable(rendered_cmd[0])
+            subprocess.run(rendered_cmd, check=True)
         # 2. Build wheel
         with (
             activated_conda_env(package_manager=package_manager)
             if ecosystem == "conda-forge"
             else nullcontext(os.environ) as env
         ):
+            # Look it up in the activated environment, which is where it will run
+            build_cmd[0] = find_executable(build_cmd[0], path=env.get("PATH"))
             if package.is_file():
                 with TemporaryDirectory() as tmp:
                     with tarfile.open(package) as tar:

@@ -19,7 +19,9 @@ from pyproject_external._exceptions import UnsupportedSpecError
 
 
 @pytest.mark.skipif(not shutil.which("micromamba"), reason="micromamba not available")
-def test_run_command_show(tmp_path):
+def test_run_command_show(tmp_path, conda_python_env):
+    # conda_python_env sets CONDA_PREFIX, so the command installs there, and not
+    # in the environment running the tests
     (tmp_path / "pyproject.toml").write_text(
         '[external]\nhost_requires = ["dep:generic/llvm@<20"]'
     )
@@ -116,6 +118,9 @@ def conda_python_env(tmp_path, monkeypatch):
             "python",
             "pip",
             "python-build",
+            # Same as cryptography.toml asks for. Otherwise we get the latest Python,
+            # which may need a newer libffi, and the Python pin makes that unsolvable.
+            "libffi=3.4.6",
         ],
         check=True,
     )

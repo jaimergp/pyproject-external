@@ -7,6 +7,7 @@ High-level API to handle `[external]` metadata tables.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from dataclasses import asdict, dataclass, field, fields
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
 
 from ._exceptions import ExternalTableNotFoundError
 from ._registry import Command, MappedSpec, Mapping, Registry
+from ._system import conda_env_python_version
 from ._url import DepURL
 
 log = logging.getLogger(__name__)
@@ -446,7 +448,7 @@ class External:
         if include_python_dev and (
             python_specs := self._process_one_dep_url(
                 mapping,
-                category,
+                "build_requires",
                 ecosystem,
                 "dep:generic/python",
                 "build",
@@ -464,6 +466,55 @@ class External:
         # no version:
         return list(dict.fromkeys([spec.name for spec in mapped_specs]))
 
+    def _override_one_dep_url(
+        self,
+        dep_str: str,
+        specs_type: str,
+        with_version: bool,
+    ) -> list[MappedSpec] | None:
+        """
+        Users can pass an environment variable '_PYPROJECT_EXTERNAL_MAPPING_OVERRIDES'
+        whose value is a JSON dictionary with one of the following schemas:
+
+            {
+                "pkg:...": "package-name" | ["package-name1", "package-name2"],
+                # Or if you need to be more specific per type...
+                "build" | "host" | "run": {
+                    "pkg:...": "package-name" | ["package-name1", "package-name2"]
+                }
+            }
+        """
+        if overrides_str := os.environ.get("_PYPROJECT_EXTERNAL_MAPPING_OVERRIDES"):
+            overrides = json.loads(overrides_str)
+            if "@" in dep_str and not dep_str.startswith("dep:virtual/"):
+                # TODO: Virtual versions are not implemented
+                # (e.g. how to map a language standard to a concrete version)
+                dep_str, version = dep_str.split("@", 1)
+            else:
+                version = ""
+            if specs := (overrides.get(specs_type, {}).get(dep_str) or overrides.get(dep_str)):
+                if isinstance(specs, str):
+                    specs = [specs]
+                if not with_version:
+                    version = ""
+                return [MappedSpec(name=spec, version=version, source=dep_str) for spec in specs]
+        return None
+
+    @staticmethod
+    def _pin_to_conda_env_python(dep_str: str) -> str:
+        """
+        An unversioned `python` request lets conda and micromamba move the environment to a new
+        Python minor version (they skip their own automatic Python pin when `python` is one of
+        the requested specs). That breaks every compiled package already in the environment
+        and forces a relink of all the `noarch: python` packages. Constrain it to the minor
+        version already installed, if any.
+        """
+        if version := conda_env_python_version():
+            major, minor = version
+            log.info("Pinning Python to %s.%s, as in the target conda environment.", major, minor)
+            return f"{dep_str}@>={major}.{minor},<{major}.{minor + 1}"
+        return dep_str
+
     def _process_one_dep_url(
         self,
         mapping: Mapping,
@@ -474,6 +525,13 @@ class External:
         with_version: bool,
         required: bool,
     ) -> list[MappedSpec]:
+        # Let overrides take precedence
+        if overridden := self._override_one_dep_url(dep_str, specs_type, with_version):
+            return overridden
+
+        if ecosystem == "conda-forge" and dep_str == "dep:generic/python":
+            dep_str = self._pin_to_conda_env_python(dep_str)
+
         for specs in mapping.iter_specs_by_id(
             dep_str,
             specs_type=specs_type,
