@@ -485,12 +485,19 @@ class External:
         """
         if overrides_str := os.environ.get("_PYPROJECT_EXTERNAL_MAPPING_OVERRIDES"):
             overrides = json.loads(overrides_str)
+            if "@" in dep_str and not dep_str.startswith("dep:virtual/"):
+                # TODO: Virtual versions are not implemented
+                # (e.g. how to map a language standard to a concrete version)
+                dep_str, version = dep_str.split("@", 1)
+            else:
+                version = ""
             if specs := (overrides.get(specs_type, {}).get(dep_str) or overrides.get(dep_str)):
                 if isinstance(specs, str):
                     specs = [specs]
-                specs = [MappedSpec(name=spec, source=dep_str) for spec in specs]
                 if with_version:
-                    return specs
+                    return [
+                        MappedSpec(name=spec, version=version, source=dep_str) for spec in specs
+                    ]
                 return [
                     MappedSpec(name=spec.name, version="", source=spec.source) for spec in specs
                 ]
