@@ -447,7 +447,7 @@ class External:
         if include_python_dev and (
             python_specs := self._process_one_dep_url(
                 mapping,
-                category,
+                "build_requires",
                 ecosystem,
                 "dep:generic/python",
                 "build",
