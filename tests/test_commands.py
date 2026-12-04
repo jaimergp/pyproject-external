@@ -23,7 +23,7 @@ def test_run_command_show(tmp_path, conda_python_env):
     # conda_python_env sets CONDA_PREFIX, so the command installs there, and not
     # in the environment running the tests
     (tmp_path / "pyproject.toml").write_text(
-        '[external]\nhost_requires = ["dep:generic/llvm@<20"]'
+        '[external.host-requires]\n"pkg:generic/llvm" = "<20"'
     )
     subprocess.run(
         f'set -x; eval "$({sys.executable} -m pyproject_external show --output=command '
@@ -37,16 +37,14 @@ def _prepare_cryptography(tmpdir, version="") -> Path:
     (tmpdir / "cryptography.toml").write_text(
         dedent(
             """
-            [external]
-            build-requires = [
-            "dep:virtual/compiler/c",
-            "dep:virtual/compiler/rust",
-            "dep:generic/pkg-config",
-            ]
-            host-requires = [
-            "dep:generic/openssl@>=3",
-            "dep:generic/libffi@3.4.6",
-            ]
+            [external.build-requires]
+            "pkg:virtual/compiler/c" = "*"
+            "pkg:virtual/compiler/rust" = "*"
+            "pkg:generic/pkg-config" = "*"
+
+            [external.host-requires]
+            "pkg:generic/openssl" = ">=3"
+            "pkg:generic/libffi" = "3.4.6"
             """
         ).lstrip()
     )
