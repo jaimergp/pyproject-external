@@ -17,12 +17,7 @@ from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from dependency_groups import resolve as _resolve_dependency_groups
-
-try:
-    ExceptionGroup
-except NameError:
-    from exceptiongroup import ExceptionGroup
+from dependency_groups import resolve as _resolve_pep735_dependency_groups
 
 try:
     import tomllib
@@ -52,47 +47,75 @@ from ._system import conda_env_python_version
 
 log = logging.getLogger(__name__)
 
+def _toml_name(category: str) -> str:
+    return f"external.{category.replace('_', '-')}"
 
-def _resolve_dependency_groups_with_hashed_deps(
-    groups: dict[str, list[str | dict[str, Any]]],
-) -> dict[str, list[str]]:
+
+def _resolve_dependency_groups(
+    groups: dict[str, dict[str, Any] | list[ExternalDependency]],
+) -> dict[str, list[ExternalDependency]]:
     """
-    The dependency_groups.resolve() logic expects valid Python requirements,
-    so our `dep:` URLs will not pass that validation. We take their sha256 hash
-    (which happen to be valid Python specifiers) before passing them to the resolver,
-    and then convert the hash back to the original string.
+    Parse the `[external.dependency-groups]` tables, expanding `include-group` keys.
+
+    Each group is a table of `pkg:` PURLs, like any other `[external]` table, plus an optional
+    `include-group` key whose value is a group name (or a list of them). The dependencies of the
+    included groups are inserted at the position of the `include-group` key.
+
+    Resolution is delegated to `dependency_groups.resolve()` (group name normalization,
+    cycle detection, etc). That function expects PEP 735 lists of Python requirements, so each
+    dependency is passed as a placeholder (its sha256 hash, which is a valid requirement name)
+    and each `include-group` value as `{include-group = "..."}` items. The placeholders are then
+    converted back to the original dependencies.
+
+    :returns: A dictionary mapping each group name to its fully resolved dependencies.
     """
-    patched_groups = {}
-    hashed_deps = {}
-    for group_name, group in groups.items():
-        patched_group = []
-        for maybe_dep in group:
-            if isinstance(maybe_dep, str):
-                hashed_dep = sha256(maybe_dep.encode()).hexdigest()
-                hashed_deps[hashed_dep] = maybe_dep
-                patched_group.append(hashed_dep)
-            else:
-                patched_group.append(maybe_dep)
-        patched_groups[group_name] = patched_group
-    return {
-        group_name: [
-            hashed_deps[dep] for dep in _resolve_dependency_groups(patched_groups, group_name)
-        ]
-        for group_name in patched_groups
-    }
+    context = _toml_name("dependency_groups")
+    if not isinstance(groups, dict):
+        raise InvalidExternalEntryError(
+            f"[{context}] Expected a table of groups, but found {groups!r}."
+        )
+    placeholders: dict[str, ExternalDependency] = {}
 
+    def placeholder(dep: ExternalDependency) -> str:
+        hashed = sha256(str(dep).encode()).hexdigest()
+        placeholders[hashed] = dep
+        return hashed
 
-@dataclass
-class PackageURLValue:
-    version: str = "*"
-    marker: str | Marker = ""
+    pep735_groups: dict[str, list[str | dict[str, str]]] = {}
+    for name, table in groups.items():
+        group_context = f"{context}.{name}"
+        if isinstance(table, list) and all(isinstance(d, ExternalDependency) for d in table):
+            pep735_groups[name] = [placeholder(dep) for dep in table]
+            continue
+        if not isinstance(table, dict):
+            # Let parse_table() produce the error message (e.g. for the old list syntax)
+            parse_table(table, group_context)
+        items: list[str | dict[str, str]] = []
+        for key, value in table.items():
+            if key != INCLUDE_GROUP_KEY:
+                items.extend(placeholder(dep) for dep in parse_table({key: value}, group_context))
+                continue
+            included = [value] if isinstance(value, str) else value
+            if not isinstance(included, list) or not all(isinstance(i, str) for i in included):
+                raise InvalidExternalEntryError(
+                    f"[{group_context}] '{INCLUDE_GROUP_KEY}' must be a group name "
+                    f"or a list of group names, but found {value!r}."
+                )
+            items.extend({"include-group": included_name} for included_name in included)
+        pep735_groups[name] = items
 
-    @classmethod
-    def from_string(cls, value: str) -> PackageURLValue:
-        return cls(version=value)
-
-
-PackageURLTable = dict[PackageURL, str | PackageURLValue | list[PackageURLValue]]
+    try:
+        return {
+            name: list(
+                dict.fromkeys(
+                    placeholders[hashed]
+                    for hashed in _resolve_pep735_dependency_groups(pep735_groups, name)
+                )
+            )
+            for name in pep735_groups
+        }
+    except (ValueError, LookupError) as exc:
+        raise InvalidExternalEntryError(f"[{context}] {exc}") from exc
 
 
 @dataclass
