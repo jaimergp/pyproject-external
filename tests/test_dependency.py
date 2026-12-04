@@ -90,8 +90,8 @@ def test_parse_invalid_values(value, error):
 @pytest.mark.parametrize(
     "key,error",
     [
-        ("dep:generic/libffi", "must be a PURL starting with 'pkg:'"),
-        ("libffi", "must be a PURL starting with 'pkg:'"),
+        ("dep:generic/libffi", "must be a PURL or str starting with 'pkg:'"),
+        ("libffi", "must be a PURL or str starting with 'pkg:'"),
         ("pkg:libffi", "is not a valid PURL"),
         ("pkg:generic/libffi@3", "must not include a version"),
         ("pkg:virtual/libffi", "only accepts 'compiler' or 'interface'"),

@@ -228,8 +228,8 @@ def test_registry_ids_are_parsable(id_):
 @pytest.mark.parametrize(
     "id_,error",
     [
-        ("dep:generic/bad-scheme", "it must be a PURL starting with 'pkg:'"),
-        ("absolutely-not-a-purl", "it must be a PURL starting with 'pkg:'"),
+        ("dep:generic/bad-scheme", "it must be a PURL or str starting with 'pkg:'"),
+        ("absolutely-not-a-purl", "it must be a PURL or str starting with 'pkg:'"),
         ("pkg:virtual/not-valid", "'pkg:virtual/\\*' only accepts 'compiler' or 'interface'"),
         ("pkg:virtual/not-valid/name", "'pkg:virtual/\\*' only accepts 'compiler' or 'interface'"),
         ("pkg:generic/versioned@2", "must not include a version"),
