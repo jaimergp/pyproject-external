@@ -246,13 +246,13 @@ class External:
             "host_requires",
             "dependencies",
         ],
-    ) -> Iterable[DepURL]:
+    ) -> Iterable[ExternalDependency]:
         """
-        Iterate over all the required DepURLs, optionally filtering by category.
+        Iterate over all the required dependencies, optionally filtering by category.
 
         :param categories: Which categories to iterate over. If not provided,
             all categories will be included.
-        :yields: `DepURL` objects.
+        :yields: `ExternalDependency` objects.
         """
         if not categories:
             categories = (
@@ -272,18 +272,18 @@ class External:
             "dependency_groups",
         ],
         group_name: str | None = None,
-    ) -> Iterable[DepURL]:
+    ) -> Iterable[ExternalDependency]:
         """
-        Iterate over all the non-required DepURLs, optionally filtering by category and group.
+        Iterate over all the non-required dependencies, optionally filtering by category and group.
 
         :param categories: Which categories to iterate over. If not provided,
             all categories will be included.
         :param group_name: Which group name to include from each category. If not provided,
             all groups will be included.
-        :yields: `DepURL` objects.
+        :yields: `ExternalDependency` objects.
         """
-        for _, dep_url in self.iter_optional_with_group_names(*categories, group_name=group_name):
-            yield dep_url
+        for _, dep in self.iter_optional_with_group_names(*categories, group_name=group_name):
+            yield dep
 
     def iter_optional_with_group_names(
         self,
@@ -294,16 +294,16 @@ class External:
             "dependency_groups",
         ],
         group_name: str | None = None,
-    ) -> Iterable[tuple[str, DepURL]]:
+    ) -> Iterable[tuple[str, ExternalDependency]]:
         """
-        Iterate over all the non-required DepURLs, optionally filtering by category and group.
-        This version returns the group name the DepURL belongs to, along with the DepURL.
+        Iterate over all the non-required dependencies, optionally filtering by category and group.
+        This version returns the group name the dependency belongs to, along with the dependency.
 
         :param categories: Which categories to iterate over. If not provided,
             all categories will be included.
         :param group_name: Which group name to include from each category. If not provided,
             all groups will be included.
-        :yields: Tuples of group name and its `DepURL` objects.
+        :yields: Tuples of group name and its `ExternalDependency` objects.
         """
         if not categories:
             categories = (
@@ -379,7 +379,7 @@ class External:
                         break
                 else:
                     references = None
-                msg = f"Dep URL '{url}' is not using a canonical reference."
+                msg = f"'{dep_id}' is not using a canonical reference."
                 if references:
                     msg += f" Try with one of: {references}."
                 if raises:
@@ -449,11 +449,11 @@ class External:
                     "dep:virtual/compiler/cpp",
                 ):
                     include_python_dev = True
-                if specs := self._process_one_dep_url(
+                if specs := self._process_one_dependency(
                     mapping,
                     category,
                     ecosystem,
-                    dep_str,
+                    dep,
                     specs_type,
                     with_version,
                     required,
@@ -461,7 +461,7 @@ class External:
                     mapped_specs.extend(specs)
 
         if include_python_dev and (
-            python_specs := self._process_one_dep_url(
+            python_specs := self._process_one_dependency(
                 mapping,
                 "build_requires",
                 ecosystem,
@@ -481,11 +481,11 @@ class External:
         # no version:
         return list(dict.fromkeys([spec.name for spec in mapped_specs]))
 
-    def _override_one_dep_url(
+    def _override_one_dependency(
         self,
-        dep_str: str,
+        dep_id: str,
+        version: str,
         specs_type: str,
-        with_version: bool,
     ) -> list[MappedSpec] | None:
         """
         Users can pass an environment variable '_PYPROJECT_EXTERNAL_MAPPING_OVERRIDES'
@@ -530,7 +530,7 @@ class External:
             return f"{dep_str}@>={major}.{minor},<{major}.{minor + 1}"
         return dep_str
 
-    def _process_one_dep_url(
+    def _process_one_dependency(
         self,
         mapping: Mapping,
         category: str,
@@ -583,7 +583,7 @@ class External:
         package_manager: str | None = None,
     ) -> list[str]:
         """
-        Map DepURLs to their corresponding specifiers in target `ecosystem`, without version
+        Map dependencies to their corresponding specifiers in target `ecosystem`, without version
         information (only names are returned).
 
         :param ecosystem: Name of the target ecosystem.
@@ -592,7 +592,7 @@ class External:
             groups will be mapped.
         :param package_manager: Name of package manager that will refine the mapping syntax. If not
             provided, the first one in the mapping will be used.
-        :returns: List of package names that correspond to the given DepURLs.
+        :returns: List of package names that correspond to the given dependencies.
         """
         return self._map_deps_or_command_impl(
             ecosystem=ecosystem,
@@ -611,7 +611,7 @@ class External:
         package_manager: str | None = None,
     ) -> list[list[str]]:
         """
-        Map DepURLs to their corresponding specifiers in target `ecosystem`, with version
+        Map dependencies to their corresponding specifiers in target `ecosystem`, with version
         information.
 
         :param ecosystem: Name of the target ecosystem.
@@ -621,9 +621,8 @@ class External:
         :param package_manager: Name of package manager that will refine the mapping syntax. If not
             provided, the first one in the mapping will be used.
         :returns: List of package specifiers (each a list of strings) that correspond to the given
-            DepURLs.
+            dependencies.
         """
-        # TODO: Pending
         return self._map_deps_or_command_impl(
             ecosystem=ecosystem,
             categories=categories,
@@ -642,7 +641,7 @@ class External:
         with_version: bool = True,
     ) -> list[Command]:
         """
-        Map DepURLs to their corresponding installation commands for the chosen
+        Map dependencies to their corresponding installation commands for the chosen
         `package_manager` in the target `ecosystem`.
 
         :param ecosystem: Name of the target ecosystem.
@@ -652,7 +651,7 @@ class External:
         :param package_manager: Name of package manager that will refine the mapping syntax. If not
             provided, the first one in the mapping will be used.
         :param with_version: Whether to keep or drop the version constraints, if present.
-        :returns: List of install commands that correspond to the given DepURLs.
+        :returns: List of install commands that correspond to the given dependencies.
         """
         return self._map_deps_or_command_impl(
             ecosystem=ecosystem,
@@ -672,7 +671,7 @@ class External:
         with_version: bool = True,
     ) -> list[Command]:
         """
-        Map DepURLs to their corresponding query commands for the chosen `package_manager`
+        Map dependencies to their corresponding query commands for the chosen `package_manager`
         in the target `ecosystem`.
 
         :param ecosystem: Name of the target ecosystem.
@@ -682,7 +681,7 @@ class External:
         :param package_manager: Name of package manager that will refine the mapping syntax. If not
             provided, the first one in the mapping will be used.
         :param with_version: Whether to keep or drop the version constraints, if present.
-        :returns: List of query commands that correspond to the given DepURLs.
+        :returns: List of query commands that correspond to the given dependencies.
         """
         return self._map_deps_or_command_impl(
             ecosystem=ecosystem,
