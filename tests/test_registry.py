@@ -7,7 +7,7 @@ from functools import cache
 import pytest
 import requests
 
-from pyproject_external import DepURL, Ecosystems, Mapping, Registry
+from pyproject_external import Ecosystems, ExternalDependency, Mapping, Registry
 from pyproject_external._registry import (
     Command,
     CommandInstructions,
@@ -35,19 +35,19 @@ def small_conda_forge_mapping() -> Mapping:
             "name": "conda-forge",
             "mappings": [
                 {
-                    "id": "dep:generic/arrow",
+                    "id": "pkg:generic/arrow",
                     "description": "C++ libraries for Apache Arrow",
                     "specs": "libarrow-all",
                     "urls": {"feedstock": "https://github.com/conda-forge/arrow-cpp-feedstock"},
                 },
                 {
-                    "id": "dep:generic/multi-arrow",
+                    "id": "pkg:generic/multi-arrow",
                     "description": "C++ libraries for Apache Arrow, with two specs",
                     "specs": ["libarrow-all", "libarrow"],
                     "urls": {"feedstock": "https://github.com/conda-forge/arrow-cpp-feedstock"},
                 },
                 {
-                    "id": "dep:generic/make",
+                    "id": "pkg:generic/make",
                     "description": "GNU Make",
                     "specs": "make",
                     "urls": {"feedstock": "https://github.com/conda-forge/make-feedstock"},
@@ -218,32 +218,33 @@ def test_mappings(mapping):
 
 
 @pytest.mark.parametrize(
-    "dep_url",
+    "id_",
     sorted(default_registry().iter_unique_ids()),
 )
-def test_registry_dep_urls_are_parsable(dep_url):
-    DepURL.from_string(dep_url)
+def test_registry_ids_are_parsable(id_):
+    assert ExternalDependency(id_).id == id_
 
 
 @pytest.mark.parametrize(
-    "dep_url,error",
+    "id_,error",
     [
-        ("pkg:generic/bad-scheme", 'purl is missing the required "dep" scheme'),
-        ("absolutely-not-a-dep-urldep:virtual", 'purl is missing the required "dep" scheme'),
-        ("dep:virtual/not-valid", "'dep:virtual/\\*' only accepts 'compiler' or 'interface'"),
-        ("dep:virtual/not-valid/name", "'dep:virtual/\\*' only accepts 'compiler' or 'interface'"),
+        ("dep:generic/bad-scheme", "it must be a PURL starting with 'pkg:'"),
+        ("absolutely-not-a-purl", "it must be a PURL starting with 'pkg:'"),
+        ("pkg:virtual/not-valid", "'pkg:virtual/\\*' only accepts 'compiler' or 'interface'"),
+        ("pkg:virtual/not-valid/name", "'pkg:virtual/\\*' only accepts 'compiler' or 'interface'"),
+        ("pkg:generic/versioned@2", "must not include a version"),
     ],
 )
-def test_registry_dep_urls_fail_validation(dep_url, error):
+def test_registry_ids_fail_validation(id_, error):
     with pytest.raises(ValueError, match=error):
-        DepURL.from_string(dep_url)
+        ExternalDependency(id_)
 
 
 def test_resolve_virtual_gcc():
     mapping = Mapping.from_name("fedora")
     registry = default_registry()
     arrow = next(
-        iter(mapping.iter_by_id("dep:virtual/compiler/c", resolve_with_registry=registry))
+        iter(mapping.iter_by_id("pkg:virtual/compiler/c", resolve_with_registry=registry))
     )
     assert arrow["specs"]["build"] == ["gcc"]
 
@@ -252,7 +253,7 @@ def test_resolve_alias_arrow():
     mapping = Mapping.from_name("fedora")
     registry = default_registry()
     arrow = next(
-        iter(mapping.iter_by_id("dep:github/apache/arrow", resolve_with_registry=registry))
+        iter(mapping.iter_by_id("pkg:github/apache/arrow", resolve_with_registry=registry))
     )
     run_deps = arrow["specs"]["run"]
     assert len(run_deps) >= 1
@@ -273,17 +274,17 @@ def test_registry_iter_unique_ids():
 
 def test_registry_iter_by_id():
     reg = default_registry()
-    for item in reg.iter_by_id("dep:generic/arrow"):
-        assert item["id"] == "dep:generic/arrow"
+    for item in reg.iter_by_id("pkg:generic/arrow"):
+        assert item["id"] == "pkg:generic/arrow"
 
 
 def test_registry_iter_canonical():
     reg = default_registry()
     for item in reg.iter_canonical():
         assert (
-            item["id"].startswith("dep:virtual/")
+            item["id"].startswith("pkg:virtual/")
             or not item.get("provides")
-            or all(prov.startswith("dep:virtual/") for prov in item.get("provides"))
+            or all(prov.startswith("pkg:virtual/") for prov in item.get("provides"))
         )
 
 
@@ -296,31 +297,31 @@ def test_registry_iter_aliases():
 def test_registry_iter_generic():
     reg = default_registry()
     for item in reg.iter_generic():
-        assert item["id"].startswith("dep:generic/")
+        assert item["id"].startswith("pkg:generic/")
 
 
 def test_registry_iter_virtual():
     reg = default_registry()
     for item in reg.iter_virtual():
-        assert item["id"].startswith("dep:virtual/")
+        assert item["id"].startswith("pkg:virtual/")
 
 
 def test_mapping_iter_by_id():
     mapping = small_conda_forge_mapping()
-    entry = next(mapping.iter_by_id("dep:generic/arrow"))
+    entry = next(mapping.iter_by_id("pkg:generic/arrow"))
     assert isinstance(entry, dict)
-    assert entry["id"] == "dep:generic/arrow"
+    assert entry["id"] == "pkg:generic/arrow"
 
 
 def test_mapping_iter_specs_by_id():
     mapping = small_conda_forge_mapping()
-    specs = next(mapping.iter_specs_by_id("dep:generic/arrow"))
+    specs = next(mapping.iter_specs_by_id("pkg:generic/arrow"))
     assert isinstance(specs, list)
     assert len(specs) == 1
     assert specs[0].name == "libarrow-all"
     assert specs[0].version == ""
 
-    specs = next(mapping.iter_specs_by_id("dep:generic/arrow@>=2"))
+    specs = next(mapping.iter_specs_by_id("pkg:generic/arrow", version=">=2"))
     assert isinstance(specs, list)
     assert len(specs) == 1
     assert specs[0].name == "libarrow-all"
@@ -328,18 +329,20 @@ def test_mapping_iter_specs_by_id():
 
 
 @pytest.mark.parametrize(
-    "dep_url,expected",
+    "version,expected",
     (
-        ("dep:generic/arrow", "libarrow-all"),
-        ("dep:generic/arrow@20", "libarrow-all==20"),
-        ("dep:generic/arrow@>20", "libarrow-all>20"),
-        ("dep:generic/arrow@<22,>=21", "libarrow-all<22,>=21"),
+        ("", "libarrow-all"),
+        ("20", "libarrow-all==20"),
+        (">20", "libarrow-all>20"),
+        ("<22,>=21", "libarrow-all<22,>=21"),
     ),
 )
 @pytest.mark.parametrize("command_type", ["install", "query"])
-def test_mapping_iter_commands(dep_url, expected, command_type):
+def test_mapping_iter_commands(version, expected, command_type):
     mapping = small_conda_forge_mapping()
-    commands = next(mapping.iter_commands(command_type, dep_url, "conda"))
+    commands = next(
+        mapping.iter_commands(command_type, "pkg:generic/arrow", "conda", version=version)
+    )
     assert isinstance(commands, list)
     assert len(commands) == 1
     if command_type == "install":
@@ -349,12 +352,16 @@ def test_mapping_iter_commands(dep_url, expected, command_type):
     assert commands[0].arguments == [expected]
 
 
-@pytest.mark.parametrize("depurl", ["dep:generic/multi-arrow", "dep:generic/multi-arrow@2"])
-def test_mapping_iter_commands_name_only(depurl):
+@pytest.mark.parametrize("version", ["", "2"])
+def test_mapping_iter_commands_name_only(version):
     mapping = small_conda_forge_mapping()
-    commands = next(mapping.iter_commands("install", depurl, "name-only-conda"))
+    commands = next(
+        mapping.iter_commands(
+            "install", "pkg:generic/multi-arrow", "name-only-conda", version=version
+        )
+    )
     assert isinstance(commands, list)
-    if "@" in depurl:  # versioned, several commands
+    if version:  # versioned, several commands
         assert len(commands) == 2
         assert commands[0].template == commands[1].template == ["conda", "install", "{}"]
         assert commands[0].arguments == ["libarrow-all", "--version", "2"]
@@ -365,14 +372,18 @@ def test_mapping_iter_commands_name_only(depurl):
         assert commands[0].arguments == ["libarrow-all", "libarrow"]
 
 
-@pytest.mark.parametrize("depurl", ["dep:generic/multi-arrow", "dep:generic/multi-arrow@2"])
-def test_mapping_iter_commands_single_spec(depurl):
+@pytest.mark.parametrize("version", ["", "2"])
+def test_mapping_iter_commands_single_spec(version):
     mapping = small_conda_forge_mapping()
-    commands = next(mapping.iter_commands("install", depurl, "single-spec-conda"))
+    commands = next(
+        mapping.iter_commands(
+            "install", "pkg:generic/multi-arrow", "single-spec-conda", version=version
+        )
+    )
     assert isinstance(commands, list)
     assert len(commands) == 2
     assert commands[0].template == commands[1].template == ["conda", "install", "{}"]
-    if "@" in depurl:  # versioned, several arguments
+    if version:  # versioned, several arguments
         assert commands[0].arguments == ["libarrow-all", "--version", "2"]
         assert commands[1].arguments == ["libarrow", "--version", "2"]
     else:
@@ -388,7 +399,7 @@ def test_mapping_commands():
         "make",
     ] in [
         command.render()
-        for commands in mapping.iter_commands("install", "dep:generic/make", "conda")
+        for commands in mapping.iter_commands("install", "pkg:generic/make", "conda")
         for command in commands
     ]
     assert [
@@ -398,7 +409,7 @@ def test_mapping_commands():
         "make",
     ] in [
         command.render()
-        for commands in mapping.iter_commands("query", "dep:generic/make", "conda")
+        for commands in mapping.iter_commands("query", "pkg:generic/make", "conda")
         for command in commands
     ]
 
