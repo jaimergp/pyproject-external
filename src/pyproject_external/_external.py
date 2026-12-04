@@ -43,10 +43,12 @@ if TYPE_CHECKING:
         "dependency_groups",
     ]
 
+from packageurl import PackageURL
+from packaging.markers import Marker
+
 from ._exceptions import ExternalTableNotFoundError
 from ._registry import Command, MappedSpec, Mapping, Registry
 from ._system import conda_env_python_version
-from ._url import DepURL
 
 log = logging.getLogger(__name__)
 
@@ -81,6 +83,19 @@ def _resolve_dependency_groups_with_hashed_deps(
 
 
 @dataclass
+class PackageURLValue:
+    version: str = "*"
+    marker: str | Marker = ""
+
+    @classmethod
+    def from_string(cls, value: str) -> PackageURLValue:
+        return cls(version=value)
+
+
+PackageURLTable = dict[PackageURL, str | PackageURLValue | list[PackageURLValue]]
+
+
+@dataclass
 class External:
     """
     High-level dataclass API to handle `[external]` metadata tables as introduced in PEP 725.
@@ -107,13 +122,13 @@ class External:
       formed and whether they are canonical as per the default `Registry()`.
     """
 
-    build_requires: list[DepURL] = field(default_factory=list)
-    host_requires: list[DepURL] = field(default_factory=list)
-    dependencies: list[DepURL] = field(default_factory=list)
-    optional_build_requires: dict[str, list[DepURL]] = field(default_factory=dict)
-    optional_host_requires: dict[str, list[DepURL]] = field(default_factory=dict)
-    optional_dependencies: dict[str, list[DepURL]] = field(default_factory=dict)
-    dependency_groups: dict[str, list[DepURL] | dict[str, Any]] = field(default_factory=dict)
+    build_requires: PackageURLTable = field(default_factory=dict)
+    host_requires: PackageURLTable = field(default_factory=dict)
+    dependencies: PackageURLTable = field(default_factory=dict)
+    optional_build_requires: dict[str, PackageURLTable] = field(default_factory=dict)
+    optional_host_requires: dict[str, PackageURLTable] = field(default_factory=dict)
+    optional_dependencies: dict[str, PackageURLTable] = field(default_factory=dict)
+    dependency_groups: dict[str, PackageURLTable] = field(default_factory=dict)
 
     def __post_init__(self):
         self._registry = None
