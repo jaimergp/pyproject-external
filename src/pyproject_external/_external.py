@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import dataclass, field, fields
 from difflib import SequenceMatcher
 from hashlib import sha256
 from itertools import chain
@@ -38,17 +38,51 @@ if TYPE_CHECKING:
         "dependency_groups",
     ]
 
-from packageurl import PackageURL
-from packaging.markers import Marker
-
-from ._exceptions import ExternalTableNotFoundError
+from ._dependency import (
+    ExternalDependency,
+    normalize_id,
+    parse_table,
+    to_table,
+)
+from ._exceptions import ExternalTableNotFoundError, InvalidExternalEntryError, ValidationErrors
 from ._registry import Command, MappedSpec, Mapping, Registry
 from ._system import conda_env_python_version
 
 log = logging.getLogger(__name__)
 
+#: Categories that map group names to tables, instead of being a table themselves.
+_GROUP_KEYS = (
+    "optional_build_requires",
+    "optional_host_requires",
+    "optional_dependencies",
+    "dependency_groups",
+)
+#: Key used in `[external.dependency-groups.<name>]` tables to include other groups.
+INCLUDE_GROUP_KEY = "include-group"
+#: Build requirements that also require the Python development headers.
+_COMPILERS_NEEDING_PYTHON_DEV = (
+    "pkg:virtual/compiler/c",
+    "pkg:virtual/compiler/c++",
+    "pkg:virtual/compiler/cxx",
+    "pkg:virtual/compiler/cpp",
+)
+_PYTHON_ID = "pkg:generic/python"
+
+
 def _toml_name(category: str) -> str:
     return f"external.{category.replace('_', '-')}"
+
+
+def _coerce_dependencies(
+    value: dict[str, Any] | list[ExternalDependency], context: str
+) -> list[ExternalDependency]:
+    """
+    Accept either a raw `[external]` table (`pkg:` keys mapped to values),
+    or a list of already parsed `ExternalDependency` objects.
+    """
+    if isinstance(value, list) and all(isinstance(item, ExternalDependency) for item in value):
+        return list(value)
+    return parse_table(value, context)
 
 
 def _resolve_dependency_groups(
@@ -123,58 +157,73 @@ class External:
     """
     High-level dataclass API to handle `[external]` metadata tables as introduced in PEP 725.
 
-    Each `[external]` category is available as:
+    Each `[external]` category is a table that maps `pkg:` PURLs to version constraints:
 
-    - `build_requires` / `host_requires` / `dependencies`: list of `DepURL` objects.
+    ```toml
+    [external.build-requires]
+    "pkg:virtual/compiler/c" = "*"
+    [external.host-requires]
+    "pkg:generic/libffi" = ">=3"
+    "pkg:generic/openssl" = { version = ">=3", marker = "sys_platform != 'win32'" }
+    [external.optional-host-requires.extra]
+    "pkg:generic/libwebp" = "*"
+    [external.dependency-groups.test]
+    "pkg:generic/make" = "*"
+    include-group = "other-group"
+    ```
+
+    Each category is available as:
+
+    - `build_requires` / `host_requires` / `dependencies`: list of `ExternalDependency` objects.
     - `optional_build_requires` / `optional_host_requires` / `optional_dependencies`
-      / `dependency_groups`: dict that maps group names to a list of `DepURL` objects.
+      / `dependency_groups`: dict that maps group names to a list of `ExternalDependency`
+      objects. `include-group` entries in `dependency_groups` are resolved on load.
 
-    Note that DepURL strings will be parsed on load and cause validation errors if not well-formed.
+    The constructor accepts either the raw tables (as loaded from TOML) or already parsed
+    `ExternalDependency` lists. Entries are parsed on load and cause validation errors if not
+    well-formed.
 
     The public API includes:
 
     - `from_pyproject_path()` / `from_pyproject_data()`: initialize `External()` from existing
       `pyproject.toml` files or payloads, respectively.
     - `to_dict()`: dump the `[external]` table as a dictionary.
-    - `iter()` / `iter_optional()`: iterate over the different DepURL tables.
-    - `map_dependencies()` / `map_versioned_dependencies`: Transform the `DepURL` objects into
+    - `iter()` / `iter_optional()`: iterate over the different dependency tables.
+    - `map_dependencies()` / `map_versioned_dependencies`: Transform the dependencies into
       ecosystem-specific package identifiers, dropping or keep version constraints, respectively.
     - `install_commands()` / `query_commands()`: Generate package-manager-specific commands to
       install or query the specified external dependencies, respectively.
-    - `validate()`: Perform some checks on all `DepURL` objects, including whether they are well
-      formed and whether they are canonical as per the default `Registry()`.
+    - `validate()`: Check whether the dependencies are known and canonical as per the default
+      `Registry()`.
     """
 
-    build_requires: PackageURLTable = field(default_factory=dict)
-    host_requires: PackageURLTable = field(default_factory=dict)
-    dependencies: PackageURLTable = field(default_factory=dict)
-    optional_build_requires: dict[str, PackageURLTable] = field(default_factory=dict)
-    optional_host_requires: dict[str, PackageURLTable] = field(default_factory=dict)
-    optional_dependencies: dict[str, PackageURLTable] = field(default_factory=dict)
-    dependency_groups: dict[str, PackageURLTable] = field(default_factory=dict)
+    build_requires: list[ExternalDependency] = field(default_factory=list)
+    host_requires: list[ExternalDependency] = field(default_factory=list)
+    dependencies: list[ExternalDependency] = field(default_factory=list)
+    optional_build_requires: dict[str, list[ExternalDependency]] = field(default_factory=dict)
+    optional_host_requires: dict[str, list[ExternalDependency]] = field(default_factory=dict)
+    optional_dependencies: dict[str, list[ExternalDependency]] = field(default_factory=dict)
+    dependency_groups: dict[str, list[ExternalDependency]] = field(default_factory=dict)
 
     def __post_init__(self):
         self._registry = None
-        self._group_keys = (
-            "optional_build_requires",
-            "optional_host_requires",
-            "optional_dependencies",
-            "dependency_groups",
-        )
-        for name, urls_or_group in asdict(self).items():
-            if name in self._group_keys:
-                if name == "dependency_groups":
-                    flattened = _resolve_dependency_groups_with_hashed_deps(urls_or_group)
-                else:
-                    flattened = urls_or_group
+        for f in fields(self):
+            value = getattr(self, f.name)
+            context = _toml_name(f.name)
+            if f.name == "dependency_groups":
+                coerced = _resolve_dependency_groups(value)
+            elif f.name in _GROUP_KEYS:
+                if not isinstance(value, dict):
+                    raise InvalidExternalEntryError(
+                        f"[{context}] Expected a table of groups, but found {value!r}."
+                    )
                 coerced = {
-                    group_name: [DepURL.from_string(url) for url in urls]
-                    for group_name, urls in flattened.items()
+                    group_name: _coerce_dependencies(deps, f"{context}.{group_name}")
+                    for group_name, deps in value.items()
                 }
-                setattr(self, name, coerced)
             else:
-                # coerce to DepURL and validate
-                setattr(self, name, [DepURL.from_string(url) for url in urls_or_group])
+                coerced = _coerce_dependencies(value, context)
+            setattr(self, f.name, coerced)
 
     @classmethod
     def from_pyproject_path(cls, path: os.PathLike | Path) -> Self:
@@ -198,9 +247,10 @@ class External:
         :returns: Instance of `External`.
         """
         try:
-            return cls(**{k.replace("-", "_"): v for k, v in data["external"].items()})
+            external = data["external"]
         except KeyError:
             raise ExternalTableNotFoundError("Pyproject data does not have an 'external' table.")
+        return cls(**{k.replace("-", "_"): v for k, v in external.items()})
 
     @property
     def registry(self) -> Registry:
@@ -216,50 +266,51 @@ class External:
         mapped_for: str | None = None,
         package_manager: str | None = None,
         with_version: bool = True,
-    ) -> dict[str, list[str] | dict[str, list[str]]]:
+    ) -> dict[str, dict[str, Any]]:
         """
         Dumps the `[external]` table as a dictionary, with or without mapping.
 
-        :param mapped_for: Target ecosystem name, if any. When provided, the dictionary
-            will contain the corresponding package names for each DepURL entry. If not,
-            it will contain the normalized DepURL entries, as strings.
+        :param mapped_for: Target ecosystem name, if any. When provided, each category will
+            contain a list of the corresponding package names. If not, it will contain the
+            normalized table of `pkg:` PURLs and their version constraints.
         :param package_manager: The package manager name that will further inform the
             mapping syntax for the target ecosystem. If not provided, the first one
             available in the ecosystem mapping will be used.
         :param with_version: Whether to keep or drop the version constraints when mapping
             dependencies, if supported and applicable.
-        :returns: A dictionary that resembles the `[external]` table, optionally with
-            mapped dependencies instead of DepURLs.
+        :returns: A dictionary that resembles the `[external]` table (with hyphenated keys,
+            as in `pyproject.toml`), optionally with mapped dependencies instead of PURLs. `include-group` entries in
+            `dependency_groups` are always expanded.
         """
         result = {}
         mapping_method = self.map_versioned_dependencies if with_version else self.map_dependencies
-        for name, value in asdict(self).items():
+        for f in fields(self):
+            name = f.name
+            value = getattr(self, name)
             if not value:
                 continue
-            if name in self._group_keys:
+            if name in _GROUP_KEYS:
                 new_value = {}
-                for group_name, urls in value.items():
+                for group_name, deps in value.items():
                     if mapped_for is not None:
-                        urls = mapping_method(
+                        new_value[group_name] = mapping_method(
                             mapped_for,
                             categories=(name,),
                             group_name=group_name,
                             package_manager=package_manager,
                         )
                     else:
-                        urls = [url.to_string(drop_environment_marker=False) for url in urls]
-                    new_value[group_name] = urls
+                        new_value[group_name] = to_table(deps)
                 value = new_value
+            elif mapped_for is not None:
+                value = mapping_method(
+                    mapped_for,
+                    categories=(name,),
+                    package_manager=package_manager,
+                )
             else:
-                if mapped_for is not None:
-                    value = mapping_method(
-                        mapped_for,
-                        categories=(name,),
-                        package_manager=package_manager,
-                    )
-                else:
-                    value = [url.to_string(drop_environment_marker=False) for url in value]
-            result[name] = value
+                value = to_table(value)
+            result[name.replace("_", "-")] = value
         return {"external": result}
 
     def iter(
@@ -329,12 +380,7 @@ class External:
         :yields: Tuples of group name and its `ExternalDependency` objects.
         """
         if not categories:
-            categories = (
-                "optional_build_requires",
-                "optional_host_requires",
-                "optional_dependencies",
-                "dependency_groups",
-            )
+            categories = _GROUP_KEYS
 
         for category in categories:
             if group_name is not None:
@@ -347,56 +393,52 @@ class External:
 
     def validate(self, canonical: bool = True, raises: bool = True) -> None:
         """
-        Check whether the included DepURLs are recognized in the central registry.
+        Check whether the included dependencies are recognized in the central registry.
 
-        :param canonical: Check whether the included DepURLs are recognized as canonical (not
-            aliases).
-        :warns: Whether one or more DepURLs are not part of the central registry or canonical.
+        :param canonical: Check whether the included dependencies are recognized as canonical
+            (not aliases).
+        :param raises: Whether to raise or just log a warning on unrecognized dependencies.
+        :raises ValidationErrors: If `raises` is set and one or more dependencies are not part
+            of the central registry or canonical.
         """
         exceptions = []
         seen = set()
-        for url in chain(self.iter(), self.iter_optional()):
-            if url in seen:
+        for dep in chain(self.iter(), self.iter_optional()):
+            if dep.base_id in seen:
                 continue
             try:
-                self._validate_url(url, canonical=canonical, raises=raises)
+                self._validate_dependency(dep, canonical=canonical, raises=raises)
             except ValueError as exc:
                 exceptions.append(exc)
-            seen.add(url)
+            seen.add(dep.base_id)
         if exceptions:
-            raise ExceptionGroup("Validation errors", exceptions)
+            raise ValidationErrors("Validation errors", exceptions)
 
-    def _validate_url(self, url: DepURL, canonical: bool = True, raises: bool = True) -> None:
-        unique_urls = set()
-        unique_strs = []
-        for id_ in self.registry.iter_unique_ids():
-            unique_strs.append(id_)
-            unique_urls.add(DepURL.from_string(id_))
-        # Clean a bit
-        components = url.to_dict()
-        components.pop("version", None)
-        components.pop("qualifiers", None)
-        components.pop("subpath", None)
-        url = DepURL(**components)
+    def _validate_dependency(
+        self, dep: ExternalDependency, canonical: bool = True, raises: bool = True
+    ) -> None:
+        known_ids = {normalize_id(id_): id_ for id_ in self.registry.iter_unique_ids()}
+        # Qualifiers and subpath are not considered
+        dep_id = dep.base_id
 
-        if url not in unique_urls:
+        if dep_id not in known_ids:
             most_similar = sorted(
-                unique_strs,
-                key=lambda i: SequenceMatcher(None, str(url), i).ratio(),
+                known_ids.values(),
+                key=lambda i: SequenceMatcher(None, dep_id, i).ratio(),
                 reverse=True,
             )[:5]
             msg = (
-                f"Dep URL '{url}' is not recognized in the central registry. "
-                f"Did you mean any of {most_similar}'?"
+                f"'{dep_id}' is not recognized in the central registry. "
+                f"Did you mean any of {most_similar}?"
             )
             if raises:
                 raise ValueError(msg)
             log.warning(msg)
             return
         if canonical:
-            canonical_entries = {item["id"] for item in self.registry.iter_canonical()}
-            if str(url) not in canonical_entries:
-                for d in self.registry.iter_by_id(url):
+            canonical_ids = {normalize_id(item["id"]) for item in self.registry.iter_canonical()}
+            if dep_id not in canonical_ids:
+                for d in self.registry.iter_by_id(known_ids[dep_id]):
                     if provides := d.get("provides"):
                         references = ", ".join(provides)
                         break
@@ -421,7 +463,7 @@ class External:
         mapping = Mapping.from_name(ecosystem)
         package_manager_names = [mgr["name"] for mgr in mapping.package_managers]
         if package_manager is None:
-            if package_manager_names == 1:
+            if len(package_manager_names) == 1:
                 package_manager = package_manager_names[0]
             else:
                 raise ValueError(f"Choose a package manager: {package_manager_names}")
@@ -444,7 +486,7 @@ class External:
         }
         mapped_specs = []
         for category in categories:
-            required = category not in self._group_keys
+            required = category not in _GROUP_KEYS
             try:
                 specs_type = category_to_specs_type[category]
             except KeyError:
@@ -457,20 +499,10 @@ class External:
                     category, group_name=group_name
                 )
             for _, dep in category_iterator:
-                dep: DepURL
-                dep_str = dep.to_string()
-                if not dep.evaluate_environment_marker():
-                    log.info(
-                        "Skipping %s because its environment marker e",
-                        dep.to_string(drop_environment_marker=False),
-                    )
+                if not dep.evaluate_marker():
+                    log.info("Skipping %s because its environment marker evaluates to False", dep)
                     continue
-                if specs_type == "build" and dep_str in (
-                    "dep:virtual/compiler/c",
-                    "dep:virtual/compiler/c++",
-                    "dep:virtual/compiler/cxx",
-                    "dep:virtual/compiler/cpp",
-                ):
+                if specs_type == "build" and dep.id in _COMPILERS_NEEDING_PYTHON_DEV:
                     include_python_dev = True
                 if specs := self._process_one_dependency(
                     mapping,
@@ -488,7 +520,7 @@ class External:
                 mapping,
                 "build_requires",
                 ecosystem,
-                "dep:generic/python",
+                ExternalDependency(_PYTHON_ID),
                 "build",
                 with_version=with_version,
                 required=True,
@@ -524,69 +556,71 @@ class External:
         """
         if overrides_str := os.environ.get("_PYPROJECT_EXTERNAL_MAPPING_OVERRIDES"):
             overrides = json.loads(overrides_str)
-            if "@" in dep_str and not dep_str.startswith("dep:virtual/"):
-                # TODO: Virtual versions are not implemented
-                # (e.g. how to map a language standard to a concrete version)
-                dep_str, version = dep_str.split("@", 1)
-            else:
-                version = ""
-            if specs := (overrides.get(specs_type, {}).get(dep_str) or overrides.get(dep_str)):
+            if specs := (overrides.get(specs_type, {}).get(dep_id) or overrides.get(dep_id)):
                 if isinstance(specs, str):
                     specs = [specs]
-                if not with_version:
-                    version = ""
-                return [MappedSpec(name=spec, version=version, source=dep_str) for spec in specs]
+                return [MappedSpec(name=spec, version=version, source=dep_id) for spec in specs]
         return None
 
     @staticmethod
-    def _pin_to_conda_env_python(dep_str: str) -> str:
+    def _conda_env_python_constraint() -> str:
         """
         An unversioned `python` request lets conda and micromamba move the environment to a new
         Python minor version (they skip their own automatic Python pin when `python` is one of
         the requested specs). That breaks every compiled package already in the environment
         and forces a relink of all the `noarch: python` packages. Constrain it to the minor
         version already installed, if any.
+
+        :returns: A version constraint, or an empty string if no Python was found.
         """
         if version := conda_env_python_version():
             major, minor = version
             log.info("Pinning Python to %s.%s, as in the target conda environment.", major, minor)
-            return f"{dep_str}@>={major}.{minor},<{major}.{minor + 1}"
-        return dep_str
+            return f">={major}.{minor},<{major}.{minor + 1}"
+        return ""
 
     def _process_one_dependency(
         self,
         mapping: Mapping,
         category: str,
         ecosystem: str,
-        dep_str: str,
+        dep: ExternalDependency,
         specs_type: str,
         with_version: bool,
         required: bool,
     ) -> list[MappedSpec]:
+        version = dep.version if with_version else ""
+        if version and dep.is_virtual:
+            # TODO: Virtual versions are not implemented
+            # (e.g. how to map a language standard to a concrete version)
+            log.warning(
+                "Version constraints are not supported for virtual dependencies yet. "
+                "Ignoring '%s' for '%s'.",
+                version,
+                dep.id,
+            )
+            version = ""
+
         # Let overrides take precedence
-        if overridden := self._override_one_dep_url(dep_str, specs_type, with_version):
+        if overridden := self._override_one_dependency(dep.id, version, specs_type):
             return overridden
 
-        if ecosystem == "conda-forge" and dep_str == "dep:generic/python":
-            dep_str = self._pin_to_conda_env_python(dep_str)
+        if with_version and ecosystem == "conda-forge" and dep.id == _PYTHON_ID and not version:
+            version = self._conda_env_python_constraint()
 
         for specs in mapping.iter_specs_by_id(
-            dep_str,
+            dep.id,
             specs_type=specs_type,
+            version=version,
             resolve_with_registry=self.registry,
         ):
             if specs:
-                if with_version:
-                    return specs
-                # drop version
-                return [
-                    MappedSpec(name=spec.name, version="", source=spec.source) for spec in specs
-                ]
+                return specs
         msg = (
-            f"[{category}] '{dep_str}' does not have any '{specs_type}' mappings in '{ecosystem}'!"
+            f"[{category}] '{dep.id}' does not have any '{specs_type}' mappings in '{ecosystem}'!"
         )
         if next(
-            mapping.iter_specs_by_id(dep_str, resolve_with_registry=self.registry),
+            mapping.iter_specs_by_id(dep.id, resolve_with_registry=self.registry),
             None,
         ):
             msg += (
