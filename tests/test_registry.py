@@ -152,7 +152,7 @@ def test_ecosystems():
 
 
 class _ValidationDefault(_Validated):
-    default_schema = "https://raw.githubusercontent.com/jaimergp/external-metadata-mappings/main/schemas/central-registry.schema.json"
+    default_schema = "https://raw.githubusercontent.com/jaimergp/external-metadata-mappings/v0/schemas/central-registry.schema.json"
 
     def __init__(self, data):
         self.data = data
@@ -167,7 +167,7 @@ def test_schema_validation_default_url():
 def test_schema_validation_default_path(tmp_path):
     r = requests.get(
         "https://raw.githubusercontent.com/jaimergp/external-metadata-mappings/"
-        "main/schemas/central-registry.schema.json"
+        "v0/schemas/central-registry.schema.json"
     )
     r.raise_for_status()
     (tmp_path / "schema.json").write_text(r.text)
@@ -188,13 +188,13 @@ def test_schema_validation_with_schema_url():
         _ValidationDefault(
             {
                 "$schema": "https://raw.githubusercontent.com/jaimergp/external-metadata-mappings/"
-                "main/schemas/central-registry.schema.json"
+                "v0/schemas/central-registry.schema.json"
             }
         ).validate()
     _ValidationDefault(
         {
             "$schema": "https://raw.githubusercontent.com/jaimergp/external-metadata-mappings/"
-            "main/schemas/central-registry.schema.json",
+            "v0/schemas/central-registry.schema.json",
             "definitions": [],
         }
     ).validate()
@@ -203,7 +203,7 @@ def test_schema_validation_with_schema_url():
 def test_schema_validation_with_schema_path(tmp_path):
     r = requests.get(
         "https://raw.githubusercontent.com/jaimergp/external-metadata-mappings/"
-        "main/schemas/central-registry.schema.json"
+        "v0/schemas/central-registry.schema.json"
     )
     r.raise_for_status()
     (tmp_path / "schema.json").write_text(r.text)
