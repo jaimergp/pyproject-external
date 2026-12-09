@@ -279,8 +279,8 @@ class External:
         :param with_version: Whether to keep or drop the version constraints when mapping
             dependencies, if supported and applicable.
         :returns: A dictionary that resembles the `[external]` table (with hyphenated keys,
-            as in `pyproject.toml`), optionally with mapped dependencies instead of PURLs. `include-group` entries in
-            `dependency_groups` are always expanded.
+            as in `pyproject.toml`), optionally with mapped dependencies instead of PURLs.
+            `include-group` entries in `dependency_groups` are always expanded.
         """
         result = {}
         mapping_method = self.map_versioned_dependencies if with_version else self.map_dependencies

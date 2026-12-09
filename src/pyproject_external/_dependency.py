@@ -14,7 +14,7 @@ Each table maps `pkg:` PURLs (without version) to a version constraint, given as
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from logging import getLogger
 from typing import TYPE_CHECKING
 from urllib.parse import unquote
@@ -44,8 +44,6 @@ log = getLogger(__name__)
 ANY_VERSION = "*"
 #: Namespaces accepted for the `virtual` PURL type.
 VIRTUAL_NAMESPACES = ("compiler", "interface")
-#: Keys accepted in the inline table form.
-_INLINE_TABLE_KEYS = ("version", "marker")
 
 
 def purl_to_string(purl: PackageURL) -> str:
@@ -83,6 +81,7 @@ def normalize_purl(value: str | PackageURL) -> PackageURL:
             f'as the value instead (e.g. "pkg:generic/name" = ">=1.0").'
         )
     if purl.type == "virtual":
+        # TODO: Temporary validation until the 'virtual' type is approved and implemented upstream
         namespace = (purl.namespace or "").lower()
         if namespace not in VIRTUAL_NAMESPACES:
             raise InvalidExternalEntryError(
@@ -170,7 +169,7 @@ class ExternalDependency:
             version = ""
         if version:
             validate_version_str(self.id, version)
-        object.__setattr__(self, "version", version)
+        object.__setattr__(self, "version", version)  # bypass frozen
 
         marker = self.marker
         if isinstance(marker, str):
@@ -185,7 +184,7 @@ class ExternalDependency:
             raise InvalidExternalEntryError(
                 f"'{self.id}': marker must be a string, but found {marker!r}."
             )
-        object.__setattr__(self, "marker", marker)
+        object.__setattr__(self, "marker", marker)  # bypass frozen
 
     @classmethod
     def from_table_item(cls, key: str, value: ExternalTableValue) -> list[Self]:
@@ -287,7 +286,7 @@ def parse_table(table: ExternalTable | object, context: str = "") -> list[Extern
     if isinstance(table, list):
         raise InvalidExternalEntryError(
             f"{prefix}Expected a table of 'pkg:' PURLs mapped to version constraints, but found "
-            'a list. Lists of "dep:" strings are no longer supported. Use a table instead, '
+            "a list. Lists of PURL strings are no longer supported. Use a table instead, "
             'e.g. "pkg:generic/name" = "*".'
         )
     if not isinstance(table, dict):
@@ -319,3 +318,7 @@ def to_table(deps: Iterable[ExternalDependency]) -> dict[str, RenderedTableValue
         else:
             table[id_] = [item.to_table_value(long_form=True) for item in items]
     return table
+
+
+#: Keys accepted in the inline table form.
+_INLINE_TABLE_KEYS = tuple(f.name for f in fields(ExternalDependency) if f.name != "id")
