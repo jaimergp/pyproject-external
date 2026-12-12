@@ -62,8 +62,7 @@ INCLUDE_GROUP_KEY = "include-group"
 #: Build requirements that also require the Python development headers.
 _COMPILERS_NEEDING_PYTHON_DEV = (
     "pkg:virtual/compiler/c",
-    "pkg:virtual/compiler/c++",
-    "pkg:virtual/compiler/cxx",
+    "pkg:virtual/compiler/c-plus-plus",
     "pkg:virtual/compiler/cpp",
 )
 _PYTHON_ID = "pkg:generic/python"
