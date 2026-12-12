@@ -59,7 +59,7 @@ def show(
         _OutputChoices,
         typer.Option(
             help="Choose output format. 'raw' prints the TOML table as is. "
-            "'normalized' processes the 'dep:' URLs before printing them. "
+            "'normalized' processes the 'pkg:' PURLs before printing them. "
             "'mapped' prints a table with the dependencies mapped to the given ecosystem. "
             "'mapped-list' does the same but prints the dependencies as a flat list. "
             "'command' prints the install command for the given package manager."

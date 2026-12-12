@@ -5,6 +5,7 @@ pyproject-external - Utilities to work with PEP 725 / 804 `[external]` metadata
 """
 
 from ._config import Config  # noqa
+from ._dependency import ExternalDependency  # noqa
 from ._external import External  # noqa
 from ._registry import Registry, Ecosystems, Mapping, default_ecosystems, remote_mapping  # noqa
 from ._system import (  # noqa
@@ -12,15 +13,14 @@ from ._system import (  # noqa
     detect_ecosystem_and_package_manager,
     activated_conda_env,
 )
-from ._url import DepURL  # noqa
 from ._version import __version__
 
 __all__ = [
     "__version__",
     "Config",
-    "DepURL",
     "Ecosystems",
     "External",
+    "ExternalDependency",
     "Mapping",
     "Registry",
     "activated_conda_env",

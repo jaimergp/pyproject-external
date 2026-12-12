@@ -29,13 +29,13 @@ from ._constants import (
     DEFAULT_REGISTRY_SCHEMA_URL,
     DEFAULT_REGISTRY_URL,
 )
+from ._dependency import validate_version_str
 from ._exceptions import (
     ExactVersionNotSupportedError,
     ValidationErrors,
     VersionConstraintNotSupportedError,
     VersionRangesNotSupportedError,
 )
-from ._url import DepURL, validate_version_str
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -123,9 +123,9 @@ class Registry(UserDict, _Validated, _FromPathOrUrlOrDefault):
 
     def iter_unique_ids(self) -> Iterable[str]:
         """
-        Iterate over all unique DepURLs found in the registry.
+        Iterate over all unique identifiers found in the registry.
 
-        :yields: DepURL strings.
+        :yields: `pkg:` PURL strings.
         """
         seen = set()
         for item in self.iter_all():
@@ -160,9 +160,9 @@ class Registry(UserDict, _Validated, _FromPathOrUrlOrDefault):
         """
         for item in self.iter_all():
             if (
-                item["id"].startswith("dep:virtual/")
+                item["id"].startswith("pkg:virtual/")
                 or not item.get("provides")
-                or all(prov.startswith("dep:virtual/") for prov in item.get("provides"))
+                or all(prov.startswith("pkg:virtual/") for prov in item.get("provides"))
             ):
                 yield item
 
@@ -183,7 +183,7 @@ class Registry(UserDict, _Validated, _FromPathOrUrlOrDefault):
         :yields: Dictionaries corresponding to registry items.
         """
         for item in self.iter_all():
-            if item["id"].startswith("dep:generic/"):
+            if item["id"].startswith("pkg:generic/"):
                 yield item
 
     def iter_virtual(self) -> Iterable[dict[str, Any]]:
@@ -193,7 +193,7 @@ class Registry(UserDict, _Validated, _FromPathOrUrlOrDefault):
         :yields: Dictionaries corresponding to registry items.
         """
         for item in self.iter_all():
-            if item["id"].startswith("dep:virtual/"):
+            if item["id"].startswith("pkg:virtual/"):
                 yield item
 
 
@@ -253,17 +253,18 @@ class Mapping(UserDict, _Validated, _FromPathOrUrlOrDefault):
     """
     A dict-like interface for the PEP 804 mapping documents.
 
-    These documents provide ecosystem-specific definitions for all the DepURL identifiers
+    These documents provide ecosystem-specific definitions for all the `pkg:` identifiers
     mentioned in the central registry.
 
     In addition to all the usual dictionary API, this class adds a few convenience properties
     to access the top-level keys, and some iterator and getter methods:
 
     - `iter_all()`: Iterate over all mapping entries, resolving if necessary.
-    - `iter_by_id()`: Iterate over mapping entries that match this DepURL, resolving if necessary.
-    - `iter_specs_by_id()`: Iterate over all the possible specifiers known for a given DepURL.
+    - `iter_by_id()`: Iterate over mapping entries that match this identifier, resolving if
+      necessary.
+    - `iter_specs_by_id()`: Iterate over all the possible specifiers known for a given identifier.
     - `iter_commands()`: Iterate over all the install or query commands that can be generated
-      for the known specs of a given DepURL.
+      for the known specs of a given identifier.
     - `iter_package_managers()`: Iterate over all the package managers defined in the mapping.
     - `get_package_manager()`: Get the instructions for a given package manager name.
     """
@@ -338,7 +339,6 @@ class Mapping(UserDict, _Validated, _FromPathOrUrlOrDefault):
         :yields: Mapping entries as dictionaries.
         """
         # TODO: Deal with qualifiers?
-        key = key.split("@", 1)[0]  # remove version components
         keys = {key}
         if resolve_with_registry is not None:
             keys.update(
@@ -421,59 +421,52 @@ class Mapping(UserDict, _Validated, _FromPathOrUrlOrDefault):
 
     def iter_specs_by_id(
         self,
-        dep_url: str,
+        id_: str,
         specs_type: TBuildHostRun | Iterable[TBuildHostRun] | None = None,
+        version: str = "",
         **kwargs,
     ) -> Iterable[list[MappedSpec]]:
         """
-        Yields all the specs found for the identifier `dep_url` to be consumed by a command line
+        Yields all the specs found for the identifier `id_` to be consumed by a command line
         application.
 
-        :param dep_url: The DepURL identifier to obtain specs from.
-        :param package_manager: The name of the package manager that will provide the command line
-            argument syntax.
+        :param id_: The `pkg:` identifier to obtain specs from, without version.
         :param specs_type: Which category of specs to return, or all of them.
-        :param with_version: Whether to transform the version constraints, if available and
-            applicable.
-        :yields: A list of lists of strings. Each `dep_url` may correspond to more than one
-            package name. Each package name may be expressed by more than one command line
-            argument. Hence the double nested list.
+        :param version: Version constraint to attach to each spec, if any.
+        :yields: A list of `MappedSpec` objects per matching mapping entry. Each identifier may
+            correspond to more than one package name.
         """
-        if "@" in dep_url and not dep_url.startswith("dep:virtual/"):
-            # TODO: Virtual versions are not implemented
-            # (e.g. how to map a language standard to a concrete version)
-            dep_url, version = dep_url.split("@", 1)
-        else:
-            version = ""
         if specs_type is None:
             specs_type = ("build", "host", "run")
         elif isinstance(specs_type, str):
             specs_type = (specs_type,)
-        for entry in self.iter_by_id(dep_url, **kwargs):
+        for entry in self.iter_by_id(id_, **kwargs):
             specs = list(dict.fromkeys(s for key in specs_type for s in entry["specs"][key]))
-            yield [MappedSpec(name, version, source=dep_url) for name in specs]
+            yield [MappedSpec(name, version, source=id_) for name in specs]
 
     def iter_commands(
         self,
         command_type: Literal["install", "query"],
-        dep_url: str,
+        id_: str,
         package_manager: str,
         specs_type: TBuildHostRun | Iterable[TBuildHostRun] | None = None,
+        version: str = "",
         **kwargs,
     ) -> Iterable[list[Command]]:
         """
-        Yields `command_type` Command objects for the identifier `dep_url` and `package_manager`.
+        Yields `command_type` Command objects for the identifier `id_` and `package_manager`.
 
         :param command_type: Which type of command to generate: install or query.
-        :param dep_url: The DepURL to install.
+        :param id_: The `pkg:` identifier to install, without version.
         :param package_manager: Name of the package manager that will provide the command syntax.
         :param specs_type: Which category of specs to process, or all of them.
+        :param version: Version constraint to attach to each spec, if any.
         :yields: List of Commands necessary to install the specs of a given mapping entry.
             If the package manager allows multiple specifiers, this list will only contain
             one command. Otherwise, the list will contain one command per package.
         """
         mgr = self.get_package_manager(package_manager)
-        for specs in self.iter_specs_by_id(dep_url, specs_type, **kwargs):
+        for specs in self.iter_specs_by_id(id_, specs_type, version=version, **kwargs):
             yield mgr.render_commands(command_type, specs)
 
 
@@ -520,7 +513,7 @@ class MappedSpec:
 
     name: str
     version: str
-    source: DepURL | None = None
+    source: str | None = None
 
     def __post_init__(self):
         if not self.name:
@@ -533,9 +526,9 @@ class MappedSpec:
 
 
 class ArgumentWithSource(str):
-    """A string subclass representing a command argument annotated with its source DepURL"""
+    """A string subclass representing a command argument annotated with its source identifier"""
 
-    def __new__(cls, value: object, source: DepURL | None = None):
+    def __new__(cls, value: object, source: str | None = None):
         instance = super().__new__(cls, value)
         instance.source = source
         return instance
@@ -580,7 +573,7 @@ class Command:
         )
 
     @property
-    def sources(self) -> list[DepURL]:
+    def sources(self) -> list[str]:
         return list(dict.fromkeys(arg.source for arg in self.arguments))
 
     def render(self) -> list[str]:

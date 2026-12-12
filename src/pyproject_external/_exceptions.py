@@ -32,3 +32,7 @@ class ExternalTableNotFoundError(ValueError):
 
 class ValidationErrors(ExceptionGroup):
     pass
+
+
+class InvalidExternalEntryError(ValueError):
+    pass

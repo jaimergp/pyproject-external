@@ -50,16 +50,42 @@ Now, let's prepare the `cryptography` sdist for building. Checking their install
 it would require this `[external]` table:
 
 ```toml
-[external]
-build-requires = [
-  "dep:virtual/compiler/c",
-  "dep:virtual/compiler/rust",
-  "dep:generic/pkg-config",
+[external.build-requires]
+"pkg:virtual/compiler/c" = "*"
+"pkg:virtual/compiler/rust" = "*"
+"pkg:generic/pkg-config" = "*"
+
+[external.host-requires]
+"pkg:generic/openssl" = "*"
+"pkg:generic/libffi" = "*"
+```
+
+Each table maps `pkg:` [PURLs](https://github.com/package-url/purl-spec) to a version constraint
+(`"*"` means any version). Use an inline table to add an environment marker, or a list of inline
+tables for several markers:
+
+```toml
+[external.host-requires]
+"pkg:generic/openssl" = { version = ">=3", marker = "sys_platform != 'win32'" }
+"pkg:generic/libffi" = [
+  { version = ">=3.4", marker = "sys_platform == 'linux'" },
+  { version = ">=3", marker = "sys_platform != 'linux'" },
 ]
-host-requires = [
-  "dep:generic/openssl",
-  "dep:generic/libffi",
-]
+```
+
+Optional dependencies and dependency groups are tables of tables. Dependency groups can include
+other groups with the `include-group` key (a group name or a list of them):
+
+```toml
+[external.optional-host-requires.extra]
+"pkg:generic/libwebp" = "*"
+
+[external.dependency-groups.test]
+"pkg:generic/make" = "*"
+include-group = "test-compiled"
+
+[external.dependency-groups.test-compiled]
+"pkg:virtual/compiler/c" = "*"
 ```
 
 Save it as `cryptography.toml` in a `external-metadata` directory and then run this command:
@@ -78,30 +104,28 @@ Show the `[external]` table as is:
 
 ```bash
 $ python -m pyproject_external show sdist/cryptography-*.tar.gz
-[external]
-build-requires = [
-    "dep:virtual/compiler/c",
-    "dep:virtual/compiler/rust",
-    "dep:generic/pkg-config",
-]
-host-requires = [
-    "dep:generic/openssl",
-    "dep:generic/libffi",
-]
+[external.build-requires]
+"pkg:virtual/compiler/c" = "*"
+"pkg:virtual/compiler/rust" = "*"
+"pkg:generic/pkg-config" = "*"
+
+[external.host-requires]
+"pkg:generic/openssl" = "*"
+"pkg:generic/libffi" = "*"
 ```
 
-Map the `dep:` URLs to conda-forge packages (auto-detected because we are in a Pixi shell):
+Map the `pkg:` PURLs to conda-forge packages (auto-detected because we are in a Pixi shell):
 
 ```bash
 $ python -m pyproject_external show sdist/cryptography-*.tar.gz --output=mapped
 [external]
-build_requires = [
+build-requires = [
     "c-compiler",
     "rust",
     "pkg-config",
     "python",
 ]
-host_requires = [
+host-requires = [
     "openssl",
     "libffi",
 ]
@@ -154,14 +178,17 @@ Same warnings apply about the `CI=1` guards!
 The library offers several classes importable from `pyproject_external`.
 The high-level API is provided by the `External` class. All the other
 objects are considered low-level API to interact with the data
-provided by [`external-metadata-mappings`](https://github.com/jaimergp/external-metadata-mappings).
+provided by [`external-metadata-registry`](https://github.com/jaimergp/external-metadata-registry)
+and [`external-metadata-mappings`](https://github.com/jaimergp/external-metadata-mappings).
 
 ## Related projects
 
 - [`external-deps-build`](https://github.com/rgommers/external-deps-build): CI workflows to
   build popular PyPI packages patched with the necessary `[external]` metadata.
+- [`external-metadata-registry`](https://github.com/jaimergp/external-metadata-registry):
+  Schema and central registry of the canonical PURLs used in `[external]` metadata.
 - [`external-metadata-mappings`](https://github.com/jaimergp/external-metadata-mappings):
-  Schemas, registries and mappings to support `[external]` metadata for different ecosystems
+  Schemas and mappings from those PURLs to the package names of different ecosystems
   and package managers.
 
 ## Contributing
