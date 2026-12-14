@@ -42,6 +42,7 @@ log = getLogger(__name__)
 
 #: Version value meaning "no version constraint".
 ANY_VERSION = "*"
+# TODO: Remove once implemented upstream
 #: Namespaces accepted for the `virtual` PURL type.
 VIRTUAL_NAMESPACES = ("compiler", "interface")
 
@@ -81,7 +82,7 @@ def normalize_purl(value: str | PackageURL) -> PackageURL:
             f'as the value instead (e.g. "pkg:generic/name" = ">=1.0").'
         )
     if purl.type == "virtual":
-        # TODO: Temporary validation until the 'virtual' type is approved and implemented upstream
+        # TODO: Temporary validation until the 'virtual' type is implemented upstream
         namespace = (purl.namespace or "").lower()
         if namespace not in VIRTUAL_NAMESPACES:
             raise InvalidExternalEntryError(
