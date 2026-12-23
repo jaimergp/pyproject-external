@@ -22,7 +22,7 @@ from urllib.parse import unquote
 from packageurl import PackageURL
 from packaging.markers import InvalidMarker, Marker
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
-from packaging.version import InvalidVersion, Version
+from packaging.version import InvalidVersion
 
 from ._exceptions import (
     InvalidExternalEntryError,
@@ -118,8 +118,7 @@ def validate_version_str(name: str, version: str) -> None:
     """
     if version[0].isdigit():
         raise UnsupportedSpecError(
-            f"Version '{version}' in '{name}' MUST carry an operator; literals "
-            "are not allowed"
+            f"Version '{version}' in '{name}' MUST carry an operator; literals are not allowed"
         )
     try:
         specifier_set = SpecifierSet(version)
