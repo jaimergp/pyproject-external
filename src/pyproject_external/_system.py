@@ -19,7 +19,7 @@ from tempfile import TemporaryDirectory
 
 import distro
 
-from ._registry import default_ecosystems, remote_mapping
+from ._mappings import default_ecosystems, remote_mapping
 from ._utils import find_executable
 
 log = logging.getLogger(__name__)

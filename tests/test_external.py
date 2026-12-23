@@ -444,6 +444,24 @@ def test_external_validate_errors():
     ext.validate(raises=False)  # only warns
 
 
+@pytest.mark.parametrize(
+    "dep_id,suggestion",
+    [
+        ("pkg:github/apache/arrow", "pkg:generic/arrow"),
+        ("pkg:github/kitware/cmake", "pkg:generic/cmake"),
+        ("pkg:github/openmathlib/openblas", "pkg:generic/openblas"),
+    ],
+)
+def test_external_validate_not_canonical(dep_id, suggestion):
+    ext = External.from_pyproject_data({"external": {"build-requires": {dep_id: "*"}}})
+    with pytest.raises(ValidationErrors) as exc:
+        ext.validate()
+    msg = str(exc.value.exceptions[0])
+    assert f"'{dep_id}' is not using a canonical reference" in msg
+    assert msg.endswith(f"Try with one of: {suggestion}.")
+    ext.validate(canonical=False)
+
+
 def test_external_validate_with_qualifiers():
     ext = External.from_pyproject_data(
         {

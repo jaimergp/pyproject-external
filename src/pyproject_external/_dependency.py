@@ -78,11 +78,11 @@ def normalize_purl(value: str | PackageURL) -> PackageURL:
             raise InvalidExternalEntryError(f"'{value}' is not a valid PURL: {exc}") from exc
     if purl.version:
         raise InvalidExternalEntryError(
-            f"'{purl_to_string(purl)}' must not include a version. Pass the version constraint "
+            f"'{purl_to_string(purl)}' must not include a version. Pass the version constraints "
             f'as the value instead (e.g. "pkg:generic/name" = ">=1.0").'
         )
     if purl.type == "virtual":
-        # TODO: Temporary validation until the 'virtual' type is implemented upstream
+        # TODO: Remove once https://github.com/package-url/packageurl-python/pull/255 has landed
         namespace = (purl.namespace or "").lower()
         if namespace not in VIRTUAL_NAMESPACES:
             raise InvalidExternalEntryError(
@@ -110,16 +110,18 @@ def normalize_id(value: str) -> str:
 
 def validate_version_str(name: str, version: str) -> None:
     """
-    Check that `version` is a supported version constraint: either a literal version
-    (e.g. `2.0`) or a PEP 440 specifier set without `~=`, `===`, `!=` or wildcards.
+    Check that `version` is a supported version constraint: either a literal `"*"`
+    or a PEP 440 specifier set without `~=`, `===`, `!=` or wildcards.
 
     :raises UnsupportedSpecError: If the version is not PEP 440 compatible.
     :raises VersionConstraintNotSupportedError: If an unsupported operator is used.
     """
+    if version[0].isdigit():
+        raise UnsupportedSpecError(
+            f"Version '{version}' in '{name}' MUST carry an operator; literals "
+            "are not allowed"
+        )
     try:
-        if version[0].isdigit():
-            Version(version)
-            return
         specifier_set = SpecifierSet(version)
     except (InvalidVersion, InvalidSpecifier) as exc:
         raise UnsupportedSpecError(

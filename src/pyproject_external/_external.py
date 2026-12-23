@@ -45,7 +45,8 @@ from ._dependency import (
     to_table,
 )
 from ._exceptions import ExternalTableNotFoundError, InvalidExternalEntryError, ValidationErrors
-from ._registry import Command, MappedSpec, Mapping, Registry
+from ._mappings import Command, MappedSpec, Mapping
+from ._registry import Registry
 from ._system import conda_env_python_version
 
 log = logging.getLogger(__name__)
@@ -416,7 +417,7 @@ class External:
     def _validate_dependency(
         self, dep: ExternalDependency, canonical: bool = True, raises: bool = True
     ) -> None:
-        known_ids = {normalize_id(id_): id_ for id_ in self.registry.iter_unique_ids()}
+        known_ids = {normalize_id(id_): id_ for id_ in self.registry}
         # Qualifiers and subpath are not considered
         dep_id = dep.base_id
 
@@ -435,17 +436,16 @@ class External:
             log.warning(msg)
             return
         if canonical:
-            canonical_ids = {normalize_id(item["id"]) for item in self.registry.iter_canonical()}
-            if dep_id not in canonical_ids:
-                for d in self.registry.iter_by_id(known_ids[dep_id]):
-                    if provides := d.get("provides"):
-                        references = ", ".join(provides)
-                        break
-                else:
-                    references = None
+            registry_id = known_ids[dep_id]
+            if not self.registry.is_canonical(registry_id):
+                references = [
+                    prov
+                    for prov in self.registry.provides(registry_id)
+                    if not prov.startswith("pkg:virtual/")
+                ]
                 msg = f"'{dep_id}' is not using a canonical reference."
                 if references:
-                    msg += f" Try with one of: {references}."
+                    msg += f" Try with one of: {', '.join(references)}."
                 if raises:
                     raise ValueError(msg)
                 log.warning(msg)

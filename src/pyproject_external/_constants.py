@@ -21,7 +21,7 @@ _MAPPINGS_SCHEMAS_URL: Final[str] = f"{_MAPPINGS_BASE_URL}schemas/v{MAPPINGS_SCH
 _MAPPINGS_DATA_URL: Final[str] = f"{_MAPPINGS_BASE_URL}data/v{MAPPINGS_SCHEMA_VERSION}/"
 #: Schema version of the registry this release understands.
 #: external-metadata-registry keeps each version under `data/vN/`.
-REGISTRY_SCHEMA_VERSION: Final[int] = 1
+REGISTRY_SCHEMA_VERSION: Final[int] = 2
 _REGISTRY_BASE_URL: Final[str] = (
     "https://raw.githubusercontent.com/jaimergp/external-metadata-registry/main/"
 )
