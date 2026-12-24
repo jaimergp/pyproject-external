@@ -213,12 +213,12 @@ def test_external_map_versioned_dependencies():
     toml = dedent(
         """
         [external.optional-build-requires.extra]
-        "pkg:generic/arrow" = "2"
+        "pkg:generic/arrow" = ">=2"
         """
     )
     ext: External = External.from_pyproject_data(tomllib.loads(toml))
     assert ext.map_versioned_dependencies("conda-forge", package_manager="conda") == [
-        "libarrow-all==2"
+        "libarrow-all>=2"
     ]
 
 
@@ -394,15 +394,15 @@ def test_external_multiple_markers():
         f"""
         [external.host-requires]
         "pkg:generic/arrow" = [
-            {{ version = "2", marker = 'os_name == "{os.name}"' }},
-            {{ version = "1", marker = 'os_name != "{os.name}"' }},
+            {{ version = ">=2", marker = 'os_name == "{os.name}"' }},
+            {{ version = ">=1", marker = 'os_name != "{os.name}"' }},
         ]
         """
     )
     ext = External.from_pyproject_data(tomllib.loads(toml))
     assert len(ext.host_requires) == 2
     assert ext.map_versioned_dependencies("conda-forge", package_manager="conda") == [
-        "libarrow-all==2"
+        "libarrow-all>=2"
     ]
 
 
@@ -442,6 +442,24 @@ def test_external_validate_errors():
         ext.validate()
     assert "'pkg:generic/does-not-exist' is not recognized" in str(exc.value.exceptions[0])
     ext.validate(raises=False)  # only warns
+
+
+@pytest.mark.parametrize(
+    "dep_id,suggestion",
+    [
+        ("pkg:github/apache/arrow", "pkg:generic/arrow"),
+        ("pkg:github/kitware/cmake", "pkg:generic/cmake"),
+        ("pkg:github/openmathlib/openblas", "pkg:generic/openblas"),
+    ],
+)
+def test_external_validate_not_canonical(dep_id, suggestion):
+    ext = External.from_pyproject_data({"external": {"build-requires": {dep_id: "*"}}})
+    with pytest.raises(ValidationErrors) as exc:
+        ext.validate()
+    msg = str(exc.value.exceptions[0])
+    assert f"'{dep_id}' is not using a canonical reference" in msg
+    assert msg.endswith(f"Try with '{suggestion}' instead.")
+    ext.validate(canonical=False)
 
 
 def test_external_validate_with_qualifiers():

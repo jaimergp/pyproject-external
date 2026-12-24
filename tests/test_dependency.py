@@ -17,7 +17,7 @@ THIS_PYTHON = f"{sys.version_info.major}.{sys.version_info.minor}"
 OTHER_PYTHON = f"{sys.version_info.major + 1}.{sys.version_info.minor}"
 
 
-@pytest.mark.parametrize("version", [">=2.0", "2.0", "<3,>=2"])
+@pytest.mark.parametrize("version", [">=2.0", "==2.0", "<3,>=2"])
 def test_parse(version):
     (dep,) = ExternalDependency.from_table_item("pkg:pypi/requests", version)
     assert isinstance(dep, ExternalDependency)
@@ -112,9 +112,13 @@ def test_normalization():
     assert dep.base_id == "pkg:generic/cmake"
 
 
+@pytest.mark.parametrize("version", ["2", "2.0", "2.*"])
+def test_parse_version_literals(version):
+    with pytest.raises(UnsupportedSpecError, match="MUST carry an operator"):
+        ExternalDependency("pkg:pypi/requests", version)
+
+
 def test_parse_invalid_versions():
-    with pytest.raises(UnsupportedSpecError, match="not PEP440 compatible"):
-        ExternalDependency("pkg:pypi/requests", "2.*")
     with pytest.raises(UnsupportedSpecError, match="not PEP440 compatible"):
         ExternalDependency("pkg:pypi/requests", ">=2.*")
     with pytest.raises(UnsupportedSpecError, match="not PEP440 compatible"):
