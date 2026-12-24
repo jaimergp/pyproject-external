@@ -183,12 +183,15 @@ class Mapping(UserDict, _Validated, _FromPathOrUrlOrDefault):
 
         :param only_mapped: Skip entries with no mapped specs.
         :param resolve_specs: Process `specs_from` entries to populate `specs`.
-        :param resolve_with_registry: Process `provides` aliases with a `Registry` instance.
+        :param resolve_with_registry: Also match the `alias_of` and `provides` identifiers
+            that this `Registry` instance defines for `key`.
         :yields: Mapping entries as dictionaries.
         """
         # TODO: Deal with qualifiers?
         keys = {key}
         if resolve_with_registry is not None and key in resolve_with_registry:
+            if alias_of := resolve_with_registry.alias_of(key):
+                keys.add(alias_of)
             keys.update(resolve_with_registry.provides(key))
         for entry in self.iter_all(resolve_specs=False):
             if entry["id"] in keys:

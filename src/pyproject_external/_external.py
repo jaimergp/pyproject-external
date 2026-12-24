@@ -436,16 +436,11 @@ class External:
             log.warning(msg)
             return
         if canonical:
-            registry_id = known_ids[dep_id]
-            if not self.registry.is_canonical(registry_id):
-                references = [
-                    prov
-                    for prov in self.registry.provides(registry_id)
-                    if not prov.startswith("pkg:virtual/")
-                ]
-                msg = f"'{dep_id}' is not using a canonical reference."
-                if references:
-                    msg += f" Try with one of: {', '.join(references)}."
+            if alias_of := self.registry.alias_of(known_ids[dep_id]):
+                msg = (
+                    f"'{dep_id}' is not using a canonical reference. "
+                    f"Try with '{alias_of}' instead."
+                )
                 if raises:
                     raise ValueError(msg)
                 log.warning(msg)

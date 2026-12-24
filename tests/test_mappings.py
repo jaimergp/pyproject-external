@@ -189,14 +189,13 @@ def test_mapping_iter_by_id_resolve_with_registry():
         {
             "pkg:generic/arrow": {"description": "Apache Arrow"},
             "pkg:generic/make": {"description": "GNU Make"},
-            "pkg:github/apache/arrow": {"provides": ["pkg:generic/arrow"]},
-            "pkg:github/gnu/make": {"provides": "pkg:generic/make"},
+            "pkg:github/apache/arrow": {"alias_of": "pkg:generic/arrow"},
+            "pkg:github/gnu/make": {"alias_of": "pkg:generic/make"},
         }
     )
     assert next(mapping.iter_by_id("pkg:github/apache/arrow"), None) is None
     entry = next(mapping.iter_by_id("pkg:github/apache/arrow", resolve_with_registry=registry))
     assert entry["id"] == "pkg:generic/arrow"
-    # A single-string `provides` must not be iterated character by character
     entry = next(mapping.iter_by_id("pkg:github/gnu/make", resolve_with_registry=registry))
     assert entry["id"] == "pkg:generic/make"
     # Unknown identifiers are not resolved, but do not error either

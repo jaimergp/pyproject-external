@@ -26,7 +26,8 @@ class Registry(UserDict, _Validated, _FromPathOrUrlOrDefault):
     Dict-like interface to query a central registry document.
 
     Keys are the `pkg:` PURL strings known to the registry, and values are their
-    definitions (a dictionary with `description` and, optionally, `provides`). Instantiate
+    definitions (a dictionary with `description` and, optionally, `alias_of`, `provides`
+    and `urls`). Instantiate
     it like any `dict` with those definitions, or load a full registry document with
     `from_default()`, `from_path()` or `from_url()`. The rest of the document is available
     through properties like `schema_version`.
@@ -61,29 +62,34 @@ class Registry(UserDict, _Validated, _FromPathOrUrlOrDefault):
             document["$schema"] = self._schema
         return document
 
-    def provides(self, key: str) -> list[str]:
+    def alias_of(self, key: str) -> str | None:
         """
-        List the identifiers that the definition for `key` provides, if any.
+        The identifier that `key` is an alias of, if any.
 
         :param key: A PURL string present in the registry.
-        :returns: List of PURL strings, empty if `key` provides nothing.
+        :returns: The canonical PURL string, or `None` if `key` is canonical.
         :raises KeyError: If `key` is not in the registry.
         """
-        provides = self[key].get("provides") or []
-        if isinstance(provides, str):
-            return [provides]
-        return list(provides)
+        return self[key].get("alias_of") or None
+
+    def provides(self, key: str) -> list[str]:
+        """
+        List the virtual identifiers that the definition for `key` provides, if any.
+        Aliases inherit them from the canonical identifier they are an alias of.
+
+        :param key: A PURL string present in the registry.
+        :returns: List of `pkg:virtual/` PURL strings, empty if `key` provides nothing.
+        :raises KeyError: If `key` is not in the registry.
+        """
+        if (canonical := self.alias_of(key)) is not None:
+            key = canonical
+        return list(self[key].get("provides") or [])
 
     def is_canonical(self, key: str) -> bool:
         """
-        Whether `key` is a canonical identifier; i.e. not an alias of another
-        non-virtual identifier.
+        Whether `key` is a canonical identifier; i.e. not an alias of another identifier.
 
         :param key: A PURL string present in the registry.
         :raises KeyError: If `key` is not in the registry.
         """
-        value = self[key]
-        if key.startswith("pkg:virtual/"):
-            # All virtual PURL's are considered canonical
-            return True
-        return not value.get("alias_of")
+        return self.alias_of(key) is None

@@ -458,7 +458,7 @@ def test_external_validate_not_canonical(dep_id, suggestion):
         ext.validate()
     msg = str(exc.value.exceptions[0])
     assert f"'{dep_id}' is not using a canonical reference" in msg
-    assert msg.endswith(f"Try with one of: {suggestion}.")
+    assert msg.endswith(f"Try with '{suggestion}' instead.")
     ext.validate(canonical=False)
 
 

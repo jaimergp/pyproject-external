@@ -22,17 +22,21 @@ _SMALL_REGISTRY = {
         },
         "pkg:github/apache/arrow": {
             "description": "Apache Arrow, on GitHub",
-            "provides": ["pkg:generic/arrow"],
+            "alias_of": "pkg:generic/arrow",
         },
         "pkg:github/gnu/make": {
             "description": "GNU Make, on GitHub",
-            "provides": "pkg:generic/make",
+            "alias_of": "pkg:generic/make",
         },
         "pkg:github/openmathlib/openblas": {
             "description": "OpenBLAS, on GitHub",
-            "provides": ["pkg:virtual/interface/blas", "pkg:generic/openblas"],
+            "alias_of": "pkg:generic/openblas",
         },
         "pkg:virtual/interface/blas": {"description": "BLAS interface"},
+        "pkg:virtual/interface/basic-linear-algebra-subprograms": {
+            "description": "BLAS interface, spelled out",
+            "alias_of": "pkg:virtual/interface/blas",
+        },
     },
 }
 
@@ -149,35 +153,46 @@ def test_registry_validate_invalid_definitions(definitions):
 
 
 @pytest.mark.parametrize(
-    "key,provides,canonical",
+    "key,alias_of,provides",
     [
-        ("pkg:generic/arrow", [], True),
-        ("pkg:github/apache/arrow", ["pkg:generic/arrow"], False),
-        ("pkg:generic/openblas", ["pkg:virtual/interface/blas"], True),
+        ("pkg:generic/arrow", None, []),
+        ("pkg:github/apache/arrow", "pkg:generic/arrow", []),
+        ("pkg:generic/openblas", None, ["pkg:virtual/interface/blas"]),
+        # aliases inherit `provides` from their canonical entry
         (
             "pkg:github/openmathlib/openblas",
-            ["pkg:virtual/interface/blas", "pkg:generic/openblas"],
-            False,
+            "pkg:generic/openblas",
+            ["pkg:virtual/interface/blas"],
         ),
-        ("pkg:virtual/interface/blas", [], True),
+        ("pkg:virtual/interface/blas", None, []),
+        # virtual entries can be aliases too
+        (
+            "pkg:virtual/interface/basic-linear-algebra-subprograms",
+            "pkg:virtual/interface/blas",
+            [],
+        ),
     ],
 )
-def test_registry_provides_and_canonical(key, provides, canonical):
+def test_registry_alias_of_provides_and_canonical(key, alias_of, provides):
     reg = Registry(_SMALL_REGISTRY["definitions"])
+    assert reg.alias_of(key) == alias_of
     assert reg.provides(key) == provides
-    assert reg.is_canonical(key) is canonical
+    assert reg.is_canonical(key) is (alias_of is None)
 
 
 def test_registry_provides_unknown():
     reg = Registry(_SMALL_REGISTRY["definitions"])
-    with pytest.raises(KeyError):
-        reg.provides("pkg:generic/does-not-exist")
-    with pytest.raises(KeyError):
-        reg.is_canonical("pkg:generic/does-not-exist")
+    for method in (reg.alias_of, reg.provides, reg.is_canonical):
+        with pytest.raises(KeyError):
+            method("pkg:generic/does-not-exist")
 
 
-def test_default_registry_provides_are_known():
+def test_default_registry_references_are_known():
     reg = default_registry()
     for key in reg:
+        if alias_of := reg.alias_of(key):
+            assert alias_of in reg, f"'{key}' is an alias of unknown '{alias_of}'"
+            assert reg.is_canonical(alias_of), f"'{key}' is an alias of alias '{alias_of}'"
         for prov in reg.provides(key):
             assert prov in reg, f"'{key}' provides unknown '{prov}'"
+            assert prov.startswith("pkg:virtual/"), f"'{key}' provides non-virtual '{prov}'"
