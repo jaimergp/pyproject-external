@@ -25,7 +25,9 @@ _REGISTRY_BASE_URL: Final[str] = (
     "https://raw.githubusercontent.com/jaimergp/external-metadata-registry/main/"
 )
 # external-metadata-registry keeps each version under `data/vMAJOR/`.
-_REGISTRY_DATA_URL: Final[str] = f"{_REGISTRY_BASE_URL}data/v{REGISTRY_SCHEMA_VERSION.split('.')[0]}/"
+_REGISTRY_DATA_URL: Final[str] = (
+    f"{_REGISTRY_BASE_URL}data/v{REGISTRY_SCHEMA_VERSION.split('.')[0]}/"
+)
 DEFAULT_ECOSYSTEMS_SCHEMA_URL: Final[str] = f"{_MAPPINGS_SCHEMAS_URL}known-ecosystems.schema.json"
 DEFAULT_ECOSYSTEMS_URL: Final[str] = f"{_MAPPINGS_DATA_URL}known-ecosystems.json"
 DEFAULT_MAPPING_SCHEMA_URL: Final[str] = f"{_MAPPINGS_SCHEMAS_URL}external-mapping.schema.json"
