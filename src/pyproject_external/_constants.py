@@ -15,14 +15,14 @@ APP_CONFIG_FILENAME: Final[str] = "config.toml"
 #: external-metadata-mappings keeps each version under `schemas/vN/` and `data/vN/`.
 MAPPINGS_SCHEMA_VERSION: Final[int] = 2
 _MAPPINGS_BASE_URL: Final[str] = (
-    "https://raw.githubusercontent.com/jaimergp/external-metadata-mappings/main/"
+    "https://raw.githubusercontent.com/jaimergp/external-metadata-mappings/registry-v2/"
 )
 _MAPPINGS_SCHEMAS_URL: Final[str] = f"{_MAPPINGS_BASE_URL}schemas/v{MAPPINGS_SCHEMA_VERSION}/"
 _MAPPINGS_DATA_URL: Final[str] = f"{_MAPPINGS_BASE_URL}data/v{MAPPINGS_SCHEMA_VERSION}/"
 #: Schema version of the registry this release understands, as MAJOR.MINOR
 REGISTRY_SCHEMA_VERSION: Final[str] = "2.0"
 _REGISTRY_BASE_URL: Final[str] = (
-    "https://raw.githubusercontent.com/jaimergp/external-metadata-registry/main/"
+    "https://raw.githubusercontent.com/jaimergp/external-metadata-registry/"
 )
 # external-metadata-registry keeps each version under `data/vMAJOR/`.
 _REGISTRY_DATA_URL: Final[str] = (
