@@ -7,6 +7,7 @@ from functools import cache
 import pytest
 
 from pyproject_external import Ecosystems, Mapping, Registry
+from pyproject_external._exceptions import UnsupportedSpecError
 from pyproject_external._mappings import (
     Command,
     CommandInstructions,
@@ -224,7 +225,7 @@ def test_mapping_iter_specs_by_id():
     "version,expected",
     (
         ("", "libarrow-all"),
-        ("20", "libarrow-all==20"),
+        ("==20", "libarrow-all=20"),
         (">20", "libarrow-all>20"),
         ("<22,>=21", "libarrow-all<22,>=21"),
     ),
@@ -244,7 +245,7 @@ def test_mapping_iter_commands(version, expected, command_type):
     assert commands[0].arguments == [expected]
 
 
-@pytest.mark.parametrize("version", ["", "2"])
+@pytest.mark.parametrize("version", ["", "==2"])
 def test_mapping_iter_commands_name_only(version):
     mapping = small_conda_forge_mapping()
     commands = next(
@@ -256,15 +257,15 @@ def test_mapping_iter_commands_name_only(version):
     if version:  # versioned, several commands
         assert len(commands) == 2
         assert commands[0].template == commands[1].template == ["conda", "install", "{}"]
-        assert commands[0].arguments == ["libarrow-all", "--version", "2"]
-        assert commands[1].arguments == ["libarrow", "--version", "2"]
+        assert commands[0].arguments == ["libarrow-all=2"]
+        assert commands[1].arguments == ["libarrow=2"]
     else:
         assert len(commands) == 1
         assert commands[0].template == ["conda", "install", "{}"]
         assert commands[0].arguments == ["libarrow-all", "libarrow"]
 
 
-@pytest.mark.parametrize("version", ["", "2"])
+@pytest.mark.parametrize("version", ["", "==2"])
 def test_mapping_iter_commands_single_spec(version):
     mapping = small_conda_forge_mapping()
     commands = next(
@@ -276,8 +277,8 @@ def test_mapping_iter_commands_single_spec(version):
     assert len(commands) == 2
     assert commands[0].template == commands[1].template == ["conda", "install", "{}"]
     if version:  # versioned, several arguments
-        assert commands[0].arguments == ["libarrow-all", "--version", "2"]
-        assert commands[1].arguments == ["libarrow", "--version", "2"]
+        assert commands[0].arguments == ["libarrow-all=2"]
+        assert commands[1].arguments == ["libarrow=2"]
     else:
         assert commands[0].arguments == ["libarrow-all"]
         assert commands[1].arguments == ["libarrow"]
@@ -566,18 +567,18 @@ _package_manager_gentoo = PackageManager.from_mapping_entry(
     "mgr,name,version,expected",
     (
         (_package_manager_pep440, "libarrow-all", "", ["libarrow-all"]),
-        (_package_manager_pep440, "libarrow-all", "20", ["libarrow-all===20"]),
+        (_package_manager_pep440, "libarrow-all", "==20", ["libarrow-all=20"]),
         (_package_manager_pep440, "libarrow-all", ">20", ["libarrow-all>20"]),
         (_package_manager_pep440, "libarrow-all", "<22,>=21", ["libarrow-all<22,>=21"]),
         (_package_manager_name_only, "libarrow-all", "", ["--spec", "libarrow-all"]),
-        (_package_manager_name_only, "libarrow-all", "20", ValueError),
+        (_package_manager_name_only, "libarrow-all", "==20", ValueError),
         (_package_manager_name_only, "libarrow-all", ">20", ValueError),
         (_package_manager_name_only, "libarrow-all", "<22,>=21", ValueError),
         (_package_manager_exact_version_only, "libarrow-all", "", ["--spec", "libarrow-all"]),
         (
             _package_manager_exact_version_only,
             "libarrow-all",
-            "20",
+            "==20",
             ["--spec", "libarrow-all", "--version", "20"],
         ),
         (_package_manager_exact_version_only, "libarrow-all", ">20", ValueError),
@@ -588,6 +589,13 @@ _package_manager_gentoo = PackageManager.from_mapping_entry(
             "<22,>=21",
             ["<libarrow-all-22", ">=libarrow-all-21"],
         ),
+        (_package_manager_gentoo, "libarrow-all", "==21", ["=libarrow-all-21*"]),
+        (
+            _package_manager_gentoo,
+            "libarrow-all",
+            "==21,<22",
+            ["=libarrow-all-21*", "<libarrow-all-22"],
+        ),
         (_package_manager_gentoo, "libarrow-all", "!=21", ValueError),
     ),
 )
@@ -597,6 +605,44 @@ def test_package_manager_render_spec(mgr, name, version, expected):
             mgr.render_spec(MappedSpec(name, version))
     else:
         assert mgr.render_spec(MappedSpec(name, version)) == expected
+
+
+def test_package_manager_render_spec_exact_version_fallback():
+    # Without `equal` ranges, a single `==` constraint is downgraded to an exact pin
+    mgr = PackageManager.from_mapping_entry(
+        {
+            "name": "pkg",
+            "commands": {
+                "install": {"command": ["pkg", "install", "{}"]},
+                "query": {"command": ["pkg", "list", "{}"]},
+            },
+            "specifier_syntax": {
+                "exact_version": ["{name}@{version}"],
+                "name_only": ["{name}"],
+                "version_ranges": {
+                    "and": ",",
+                    "equal": None,
+                    "greater_than": ">{version}",
+                    "greater_than_equal": ">={version}",
+                    "less_than": "<{version}",
+                    "less_than_equal": "<={version}",
+                    "not_equal": None,
+                    "syntax": ["{name}{ranges}"],
+                },
+            },
+        }
+    )
+    assert mgr.render_spec(MappedSpec("libarrow-all", "==20")) == ["libarrow-all@20"]
+    # ... but only when it is the only constraint
+    assert mgr.render_spec(MappedSpec("libarrow-all", ">=20")) == ["libarrow-all>=20"]
+    with pytest.raises(ValueError, match="'==20' in 'libarrow-all' is not supported"):
+        mgr.render_spec(MappedSpec("libarrow-all", "==20,<21"))
+
+
+@pytest.mark.parametrize("version", ["20", "2.*"])
+def test_mapped_spec_rejects_literals(version):
+    with pytest.raises(UnsupportedSpecError, match="MUST carry an operator"):
+        MappedSpec("libarrow-all", version)
 
 
 @pytest.mark.parametrize(
@@ -625,12 +671,12 @@ def test_package_manager_render_spec(mgr, name, version, expected):
         ),
         (
             _package_manager_pep440,
-            [MappedSpec("libarrow-all", "20"), MappedSpec("make", "")],
-            [["pkg", "install", "libarrow-all===20", "make"]],
+            [MappedSpec("libarrow-all", "==20"), MappedSpec("make", "")],
+            [["pkg", "install", "libarrow-all=20", "make"]],
         ),
         (
             _package_manager_exact_version_only,
-            [MappedSpec("libarrow-all", "20"), MappedSpec("make", "")],
+            [MappedSpec("libarrow-all", "==20"), MappedSpec("make", "")],
             [["pkg", "install", "--spec", "libarrow-all", "--version", "20", "--spec", "make"]],
         ),
         (

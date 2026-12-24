@@ -44,7 +44,7 @@ def _prepare_cryptography(tmpdir, version="") -> Path:
 
             [external.host-requires]
             "pkg:generic/openssl" = ">=3"
-            "pkg:generic/libffi" = "3.4.6"
+            "pkg:generic/libffi" = "==3.4.6"
             """
         ).lstrip()
     )

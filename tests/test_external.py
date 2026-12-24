@@ -213,12 +213,12 @@ def test_external_map_versioned_dependencies():
     toml = dedent(
         """
         [external.optional-build-requires.extra]
-        "pkg:generic/arrow" = "2"
+        "pkg:generic/arrow" = ">=2"
         """
     )
     ext: External = External.from_pyproject_data(tomllib.loads(toml))
     assert ext.map_versioned_dependencies("conda-forge", package_manager="conda") == [
-        "libarrow-all==2"
+        "libarrow-all>=2"
     ]
 
 
@@ -394,15 +394,15 @@ def test_external_multiple_markers():
         f"""
         [external.host-requires]
         "pkg:generic/arrow" = [
-            {{ version = "2", marker = 'os_name == "{os.name}"' }},
-            {{ version = "1", marker = 'os_name != "{os.name}"' }},
+            {{ version = ">=2", marker = 'os_name == "{os.name}"' }},
+            {{ version = ">=1", marker = 'os_name != "{os.name}"' }},
         ]
         """
     )
     ext = External.from_pyproject_data(tomllib.loads(toml))
     assert len(ext.host_requires) == 2
     assert ext.map_versioned_dependencies("conda-forge", package_manager="conda") == [
-        "libarrow-all==2"
+        "libarrow-all>=2"
     ]
 
 

@@ -582,8 +582,10 @@ class PackageManager:
         The templates are given the package manager info, and are all a list of strings.
 
         - Name-only: Replace `{name}` in all items.
-        - Exact-version-only: Replace `{name}` and `{version}` in all items. Need
-          to ensure the version passed is NOT a range.
+        - Exact version (compatibility mode): A single `==` constraint is rendered as an
+          `equal` range (see below). If the package manager does not support `equal`
+          ranges, it is downgraded to an exact pin: replace `{name}` and `{version}` in
+          all items of the exact version syntax.
         - Ranges: Parse the version into constraints (they'll come comma-separated if more
           than one), and for each constraint parse the operator and version value. Pick the
           operator template and replace `{op}` and `{version}`. Then, if `and` is a string,
@@ -599,22 +601,29 @@ class PackageManager:
                 for arg in self.name_only_syntax
             ]
 
-        if not spec.version.startswith(("=", ">", "<", "!", "~")):
-            version = f"==={spec.version}"
-        else:
-            version = spec.version
-        constraints = version.split(",")
-        if len(constraints) == 1 and (constraint := Specifier(constraints[0])).operator == "===":
-            # exact version
+        constraints = spec.version.split(",")
+        if (
+            len(constraints) == 1
+            and (constraint := Specifier(constraints[0])).operator == "=="
+            and not (self.version_ranges_syntax and self.version_ranges_equal)
+        ):
+            # Compatibility mode: no `equal` ranges, so downgrade to an exact pin
             if not self.exact_version_syntax:
                 raise ExactVersionNotSupportedError(
-                    "This package manager does not support exact version constraints. "
-                    f"Spec name '{spec.name}' and version '{spec.version}'."
+                    "This package manager supports neither 'equal' version ranges nor "
+                    f"exact versions. Spec name '{spec.name}' and version '{spec.version}'."
                 )
+            log.debug(
+                "Package manager '%s' does not support 'equal' version ranges. "
+                "Rendering '%s%s' as an exact version.",
+                self.name,
+                spec.name,
+                spec.version,
+            )
             return [
                 ArgumentWithSource(
                     item.format(name=spec.name, version=constraint.version),
-                    source=spec,
+                    source=spec.source,
                 )
                 for item in self.exact_version_syntax
             ]
