@@ -15,7 +15,7 @@ from ._constants import (
     DEFAULT_REGISTRY_URL,
     REGISTRY_SCHEMA_VERSION,
 )
-from ._documents import _FromPathOrUrlOrDefault, _Validated
+from ._documents import _FromPathOrUrlOrDefault, _Validated, check_schema_version
 
 if TYPE_CHECKING:
     from typing import Any, Self
@@ -37,23 +37,22 @@ class Registry(UserDict, _Validated, _FromPathOrUrlOrDefault):
 
     #: Location of the JSON schema declared by the source document, if any. Used for validation.
     _schema: str | None = None
+    #: Schema version declared by the source document.
+    _schema_version: str = REGISTRY_SCHEMA_VERSION
 
     @classmethod
     def _from_document(cls, document: dict[str, Any]) -> Self:
         schema_version = document.get("schema_version", REGISTRY_SCHEMA_VERSION)
-        if schema_version != REGISTRY_SCHEMA_VERSION:
-            raise ValueError(
-                f"Registry schema version {schema_version} is not supported. "
-                f"Only version {REGISTRY_SCHEMA_VERSION} is."
-            )
+        check_schema_version(schema_version, REGISTRY_SCHEMA_VERSION, "Registry")
         inst = cls(document.get("definitions"))
         inst._schema = document.get("$schema")
+        inst._schema_version = schema_version
         return inst
 
     @property
-    def schema_version(self) -> int:
-        "Schema version of the registry document."
-        return REGISTRY_SCHEMA_VERSION
+    def schema_version(self) -> str:
+        'Schema version of the registry document, as a `"MAJOR.MINOR"` string.'
+        return self._schema_version
 
     @property
     def _document(self) -> dict[str, Any]:

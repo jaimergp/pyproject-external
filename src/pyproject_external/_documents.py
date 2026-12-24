@@ -8,6 +8,8 @@ Base classes to fetch, load and validate JSON documents (registry, mappings, eco
 from __future__ import annotations
 
 import json
+import re
+from logging import getLogger
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -20,6 +22,46 @@ if TYPE_CHECKING:
     from typing import Any, Self
 
     from jsonschema import Validator
+
+log = getLogger(__name__)
+
+_SCHEMA_VERSION_RE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+
+
+def parse_schema_version(value: object) -> tuple[int, int]:
+    if isinstance(value, str) and (match := _SCHEMA_VERSION_RE.fullmatch(value)):
+        return int(match[1]), int(match[2])
+    raise ValueError(f"Schema version {value!r} is not a 'MAJOR.MINOR' string.")
+
+
+def check_schema_version(value: object, supported: str, kind: str) -> None:
+    """
+    Check that a document's schema version can be read by this release.
+
+    :param value: The `schema_version` found in the document.
+    :param supported: The `"MAJOR.MINOR"` version this release knows.
+    :param kind: The type of document, for messages.
+    :raises ValueError: If `value` is not a `"MAJOR.MINOR"` string, or its major version
+        differs from the supported one. A newer minor version only logs a warning.
+    """
+    supported_major, supported_minor = parse_schema_version(supported)
+    try:
+        major, minor = parse_schema_version(value)
+    except ValueError:
+        major = minor = None
+    if major != supported_major:
+        raise ValueError(
+            f"{kind} schema version {value!r} is not supported. "
+            f"Only '{supported_major}.x' versions are."
+        )
+    if minor > supported_minor:
+        log.warning(
+            "%s schema version '%s' is newer than '%s', the latest this release knows. "
+            "Fields added since then will be ignored.",
+            kind,
+            value,
+            supported,
+        )
 
 
 class _Validated:

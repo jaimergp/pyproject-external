@@ -91,11 +91,32 @@ def test_registry_from_path(tmp_path):
 
 def test_registry_unsupported_schema_version(tmp_path):
     path = tmp_path / "registry.json"
+    # A v1 document
     path.write_text(
         json.dumps({"schema_version": 1, "definitions": [{"id": "pkg:generic/arrow"}]})
     )
     with pytest.raises(ValueError, match="not supported"):
         Registry.from_path(path)
+
+
+@pytest.mark.parametrize("version", [2, "2", "1.0", "3.0", "2.0.1", "2.01", "v2.0", None])
+def test_registry_invalid_schema_version(version):
+    with pytest.raises(ValueError, match="not supported"):
+        Registry._from_document({"schema_version": version, "definitions": {}})
+
+
+def test_registry_newer_minor_schema_version(caplog):
+    major, _, minor = REGISTRY_SCHEMA_VERSION.partition(".")
+    newer = f"{major}.{int(minor) + 1}"
+    reg = Registry._from_document({"schema_version": newer, "definitions": {}})
+    assert reg.schema_version == newer
+    assert f"Registry schema version '{newer}' is newer" in caplog.text
+
+
+def test_registry_default_schema_version(caplog):
+    reg = Registry._from_document({"definitions": {}})
+    assert reg.schema_version == REGISTRY_SCHEMA_VERSION
+    assert not caplog.text
 
 
 def test_registry_is_a_plain_dict():
