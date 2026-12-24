@@ -22,7 +22,7 @@ _MAPPINGS_DATA_URL: Final[str] = f"{_MAPPINGS_BASE_URL}data/v{MAPPINGS_SCHEMA_VE
 #: Schema version of the registry this release understands, as MAJOR.MINOR
 REGISTRY_SCHEMA_VERSION: Final[str] = "2.0"
 _REGISTRY_BASE_URL: Final[str] = (
-    "https://raw.githubusercontent.com/jaimergp/external-metadata-registry/"
+    "https://raw.githubusercontent.com/jaimergp/external-metadata-registry/main/"
 )
 # external-metadata-registry keeps each version under `data/vMAJOR/`.
 _REGISTRY_DATA_URL: Final[str] = (
