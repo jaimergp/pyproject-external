@@ -15,7 +15,7 @@ APP_CONFIG_FILENAME: Final[str] = "config.toml"
 #: external-metadata-mappings keeps each version under `schemas/vN/` and `data/vN/`.
 MAPPINGS_SCHEMA_VERSION: Final[int] = 2
 _MAPPINGS_BASE_URL: Final[str] = (
-    "https://raw.githubusercontent.com/jaimergp/external-metadata-mappings/registry-v2/"
+    "https://raw.githubusercontent.com/jaimergp/external-metadata-mappings/main/"
 )
 _MAPPINGS_SCHEMAS_URL: Final[str] = f"{_MAPPINGS_BASE_URL}schemas/v{MAPPINGS_SCHEMA_VERSION}/"
 _MAPPINGS_DATA_URL: Final[str] = f"{_MAPPINGS_BASE_URL}data/v{MAPPINGS_SCHEMA_VERSION}/"
