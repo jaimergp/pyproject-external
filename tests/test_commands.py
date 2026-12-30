@@ -16,6 +16,7 @@ from pyproject_external._cli.query import app as query
 from pyproject_external._cli.show import _OutputChoices, show
 from pyproject_external._constants import UnsupportedConstraintsBehaviour
 from pyproject_external._exceptions import UnsupportedSpecError
+from pyproject_external._external import External
 
 
 @pytest.mark.skipif(not shutil.which("micromamba"), reason="micromamba not available")
@@ -155,6 +156,33 @@ def test_install(prepared_cryptography, conda_python_env, monkeypatch):
     with pytest.raises(SystemExit, check=lambda exc: exc.code == 0):
         # Note this will always pass because micromamba doesn't return 1 on not found packages (yet)
         query([str(prepared_cryptography), "--package-manager", "micromamba"])
+
+
+def test_install_forwards_unknown_args(tmp_path, monkeypatch):
+    (tmp_path / "pyproject.toml").write_text("[external]\n")
+    extra_args = [
+        "--config-settings=setup-args=-Dblas=flexiblas",
+        "--config-settings=setup-args=-Dlapack=flexiblas",
+        "-v",
+    ]
+    commands = []
+    monkeypatch.setenv("CI", "1")
+    # Do not install anything, only record what would have been run
+    monkeypatch.setattr(External, "install_commands", lambda *args, **kwargs: [])
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kwargs: commands.append(cmd))
+    with pytest.raises(SystemExit, check=lambda exc: exc.code == 0):
+        install(
+            [
+                str(tmp_path),
+                "--ecosystem=fedora",
+                "--package-manager=dnf",
+                f"--python={sys.executable}",
+                *extra_args,
+            ]
+        )
+    assert len(commands) == 1
+    # First item is the Python executable
+    assert commands[0][1:] == ["-m", "pip", "install", *extra_args, tmp_path]
 
 
 @pytest.mark.skipif(not shutil.which("micromamba"), reason="micromamba not available")

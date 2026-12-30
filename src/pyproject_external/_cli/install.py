@@ -2,6 +2,8 @@
 # SPDX-FileCopyrightText: 2025 Quansight Labs
 """
 Install a project in the given location. Wheels will be built as needed.
+
+Unrecognized options are forwarded to the installer. Add them after the package.
 """
 
 from __future__ import annotations

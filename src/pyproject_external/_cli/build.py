@@ -2,6 +2,8 @@
 # SPDX-FileCopyrightText: 2025 Quansight Labs
 """
 Build a wheel for the given sdist or project.
+
+Unrecognized options are forwarded to `python -m build`. Add them after the package.
 """
 
 from __future__ import annotations
