@@ -173,6 +173,14 @@ CI=1 python -m pyproject_external install sdist/cryptography-*.tar.gz
 
 Same warnings apply about the `CI=1` guards!
 
+#### Pass extra arguments
+
+Options that `install` and `build` don't recognize are forwarded to the underlying tool (`pip install` or `uv pip install`, and `python -m build`, respectively). Add them after the package path. For example, to pass build options to a project that uses `meson-python`:
+
+```bash
+CI=1 python -m pyproject_external install sdist/scipy-*.tar.gz --config-settings=setup-args=-Dblas=flexiblas
+```
+
 ## Python API
 
 The library offers several classes importable from `pyproject_external`.
